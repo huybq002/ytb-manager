@@ -1,2 +1,7 @@
 # Log tạm của plugin hezbit
 .claude/hezbit/
+node_modules/
+.next/
+.env*
+!.env.example
+next-env.d.ts

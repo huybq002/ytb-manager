@@ -1,0 +1,10 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { max-width: 1000px; margin: 0 auto; padding: 16px; }
+form { display: flex; flex-wrap: wrap; gap: 8px; }
+input[name="q"] { flex: 1; min-width: 200px; }
+input, select, button { font: inherit; padding: 8px; }
+ul { list-style: none; padding: 0; display: grid; gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; }
+.score { font-weight: 700; }
+.muted { opacity: 0.7; font-size: 0.9rem; }
