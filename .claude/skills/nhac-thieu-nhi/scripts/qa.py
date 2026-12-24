@@ -25,7 +25,7 @@ for l in T["lines"]:
     if l["end"] - l["start"] > 8.1:
         warn.append(f"cảnh '{l['text'] or l['section']}' dài {l['end'] - l['start']:.1f}s, nên đổi cảnh trong 8s")
 for a, b in zip(lines, lines[1:]):
-    if all(a[k] == b[k] for k in ("bg", "cam", "cast", "act", "items")):
+    if all(a[k] == b[k] for k in ("bg", "cam", "cast", "act")):
         warn.append(f"hai cảnh liền giống hệt nhau: '{a['text']}' → '{b['text']}'")
 if len({l["bg"] for l in lines}) < 3:
     warn.append("dưới 3 nền khác nhau")

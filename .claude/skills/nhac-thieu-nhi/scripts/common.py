@@ -25,8 +25,8 @@ def load(path):
         else:
             by_id[sec["id"]] = sec
         for i, ln in enumerate(sec["lines"]):
-            one = {"text": "", "beats": 8, "cast": ["nghe"], "act": "nhay", "cam": "toan", "bg": sec.get("bg", "san_choi"),
-                   "items": [], "kind": sec.get("kind", "doan"), "section": sec["id"], "wipe": i == 0 and bool(lines), **ln}
+            one = {"text": "", "beats": 8, "cast": ["nghe"], "act": "nhay", "cam": "toan", "bg": sec.get("bg", "san_khau"),
+                   "kind": sec.get("kind", "doan"), "section": sec["id"], "wipe": i == 0 and bool(lines), **ln}
             if i == 0 and sec.get("card"):
                 one["card"] = sec["card"]
             one["act"] = [one["act"]] if isinstance(one["act"], str) else one["act"]

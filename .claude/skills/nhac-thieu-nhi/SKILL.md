@@ -1,12 +1,12 @@
 ---
 name: nhac-thieu-nhi
-description: Làm video nhạc thiếu nhi hoạt hình 2D (lời hát, cảnh vẽ bằng code khớp nhịp, phụ đề karaoke, thumbnail, ghép tuyển tập) và lên kế hoạch kênh YouTube trẻ em, kiểu cấu trúc Pinkfong nhưng nhân vật và bài hát của riêng mình. Dùng skill này khi người dùng nói tới nhạc thiếu nhi, bài hát cho bé, video cho trẻ em, kênh thiếu nhi, Pinkfong / Cá Mập Con / BabyBus / Cocomelon, "Bé Nghé", "Nhà Nghé", tuyển tập nhạc cho bé, bài hát dạy thói quen / màu sắc / số đếm / tiếng Anh cho trẻ, hoặc hỏi đăng gì, kiếm tiền thế nào với kênh trẻ em, kể cả khi không nhắc tên skill.
+description: Làm video nhạc thiếu nhi hoạt hình 3D kiểu đồ chơi (kịch bản, lời hát, cảnh dựng bằng code khớp nhịp, phụ đề karaoke, thumbnail, ghép tuyển tập) và lên kế hoạch kênh YouTube trẻ em, kiểu cấu trúc Pinkfong nhưng nhân vật và bài hát của riêng mình. Dùng skill này khi người dùng nói tới nhạc thiếu nhi, bài hát cho bé, video cho trẻ em, kênh thiếu nhi, Pinkfong / Cá Mập Con / BabyBus / Cocomelon, "Bé Nghé", "Nhà Nghé", tuyển tập nhạc cho bé, bài hát dạy thói quen / màu sắc / số đếm / tiếng Anh cho trẻ, hoặc hỏi đăng gì, kiếm tiền thế nào với kênh trẻ em, kể cả khi không nhắc tên skill.
 ---
 
 # Nhạc thiếu nhi
 
-Video ngang 1920×1080, hoạt hình phẳng vẽ bằng code: nhân vật giống hệt nhau ở mọi tập, nhún đúng phách, không tốn
-tiền tạo ảnh. Dàn nhân vật mặc định là **gia đình Nghé** (trâu con): `nghe`, `me`, `bo`, `ba`, `ong`.
+Video ngang 1920×1080, hoạt hình 3D kiểu đồ chơi dựng bằng code (three.js): nhân vật giống hệt nhau ở mọi tập, nhún
+đúng phách, bàn tay làm được động tác thật, không tốn tiền tạo ảnh. Dàn nhân vật mặc định là **gia đình Nghé** (trâu con): `nghe`, `me`, `bo`, `ba`, `ong`.
 
 **Chọn đúng việc:**
 - Làm một bài / tuyển tập → làm theo Quy trình bên dưới.
@@ -27,17 +27,18 @@ Dừng cho người dùng duyệt sau bước 1 và bước 4: sửa lời và �
 3. **Bản nháp.** `python scripts/audio.py <bài>.json`: tổng hợp nhạc nền và giọng đọc theo nhịp, để có mốc giờ mà xem
    hình. Đây là giọng máy đọc, **không phải hát**, đừng gọi là bài hát hoàn chỉnh.
 4. **Ảnh tĩnh.** `node scripts/render.cjs <bài>.json --stills` và `--thumb`. **Mở xem** `out/*_stills_*.jpg`: sửa cho
-   hết cảnh bị cắt đầu, đạo cụ đè mặt, phụ đề che động tác chính, vật chìm vào nền cùng màu.
+   hết cảnh bị cắt đầu, vật đâm xuyên nhau, tay bị che, phụ đề đè động tác chính, và đúng nghĩa câu hát (hát tay bẩn thì tay phải bẩn).
 5. **Bài hát thật.** `python scripts/prompt.py <bài>.json` ghi `prompt-nhac.md` gồm prompt tạo nhạc và prompt lấy mốc giờ cho
    Gemini. Đưa cả hai cho người dùng (cách dùng ở `bai-hat.md`), họ gửi lại MP3 và mốc giờ. Thêm `"audio": "bai.mp3",
    "lrc": "bai.lrc"` vào json, chạy lại `audio.py`.
-6. **Dựng.** `node scripts/render.cjs <bài>.json` → `out/<bài>.mp4` (bài 108 giây mất khoảng 50 giây trên máy 4 nhân).
+6. **Dựng.** `node scripts/render.cjs <bài>.json` → `out/<bài>.mp4` (chạy nền; máy 4 nhân không có card đồ họa mất @@TIME@@; máy có card: đặt `GPU=1`).
 7. **Kiểm tra.** `python scripts/qa.py <bài>.json`. Sửa hết `LỖI`, xem contact sheet. Bạn không nghe được âm thanh, nên
    nhờ người dùng nghe thử và đừng khẳng định nhạc đã hay.
 8. **Đăng.** Tiêu đề, mô tả, tag, cài đặt theo `references/kenh.md`.
 
 **Tuyển tập:** `python scripts/compile.py out.mp4 a.mp4 b.mp4 ...` ghép không nén lại và in sẵn mốc chương.
 **Bản tiếng Anh:** chép thành `<bài>-en.json`, đổi `lang: "en"` và lời; cảnh giữ nguyên.
+**Xem nhanh cử động:** `SCALE3D=.4` trước lệnh `render.cjs` để dựng bản nhẹ.
 
 ## song.json
 | Trường | Ý nghĩa |
@@ -49,26 +50,46 @@ Dừng cho người dùng duyệt sau bước 1 và bước 4: sửa lời và �
 | `thumbnail` | `text` (1-3 từ), `bg`, `cast` (1-2), `act`, `items` (tối đa 3) |
 | `sections` | danh sách đoạn: `id`, `kind` (intro, doan, dk, outro), `bg`, `card` (chữ to đầu đoạn), `lines`. `{"use": "dk"}` lặp lại đoạn đã có |
 
-Mỗi câu trong `lines`: `text`, `beats` (chia hết cho 4, mặc định 8), `cast` (tối đa 5), `act` (một, hoặc danh sách theo
-từng nhân vật), `cam`, `items` (tối đa 4, bay hai bên), `hold` (đồ cầm tay), `bg` (đè nền của đoạn).
+Mỗi câu trong `lines`:
 
-- **bg:** dong_lua phong_tam bien dem san_choi thanh_pho phong_ngu rung
-- **act:** dung nhay vay vo_tay giam_chan lac nhay_cao xoa_tay danh_rang an chi khoc so ngu chay
-- **items / hold:** xa_phong ban_chai vi_trung bong_bong chuoi tao ca_rot sua bong oto xe_buyt xe_cuu_hoa giuong sao tim qua
-- **cam:** toan trung can trai phai (`can` chỉ hợp một nhân vật; `trai`, `phai` nhấn vào một trong hai người, người kia có thể bị cắt)
+| Trường | Ý nghĩa |
+|---|---|
+| `text`, `beats` | lời; số phách chia hết cho 4, mặc định 8 |
+| `cast` | tối đa 5, từ trái sang phải. Ở `phong_tam`, người **đầu tiên** đứng tại chậu rửa |
+| `act` | một động tác, hoặc danh sách theo từng nhân vật |
+| `cam` | toan, trung, can, tay (nhìn bàn tay), mat. Thêm `focus` để máy nhắm vào một người |
+| `hat` | ai đang hát (mấp máy miệng). Mặc định người đầu, điệp khúc thì tất cả |
+| `dirt`, `foam` | bùn / bọt trên tay, 0-1; `[đầu, cuối]` để đổi dần trong câu; `{"nghe": ...}` cho riêng từng người |
+| `trung`, `trung_troi` | số vi trùng quanh tay người đầu (0-6); `true` thì bị nước cuốn đi |
+| `hold` | đồ cầm tay: tên, hoặc `{"nghe": "chuoi_boc"}` |
+| `vao` | nhân vật này chạy từ ngoài vào ở đầu câu |
+| `buoc` | số bước to ở góc trái |
+| `fx` | bong_bong, phao_giay |
+| `face`, `khoc` | đè nét mặt; ai đang chảy nước mắt |
+| `bun`, `nuoc`, `bon`, `ban` | vũng bùn (dong_que), nước chảy (phong_tam), `false` để cất chậu rửa / cái bàn |
+| `bg`, `x`, `turn`, `card` | đè nền; vị trí ngang `[..]`; góc xoay `{ai: radian}`; chữ to (xuống dòng bằng `\n`) |
 
-Thiếu nền, đạo cụ, động tác hay nhân vật thì viết `scenes.js` cạnh song.json, dùng các hàm vẽ trong `scripts/engine.js`
-(`el` elip, `rr` hộp bo góc, `poly`, `line`, `star`, `at`):
+- **bg:** dong_que phong_tam phong_bep san_khau
+- **act:** dung nhay vay vo_tay nhay_cao nghich_bun nhin_tay doi voi khoan chi xoa_long xoa_mu xoa_ke xoa_cai hung_nuoc lau_khan khoe_tay ngui_tay an om buon ngu
+- **hold:** chuoi chuoi_boc tao xa_phong binh_xa_phong khan vit bong ban_chai
+- **face:** vui cuoi hien ngac_nhien lo buon ngu
+
+Hầu hết bài mới cần thêm động tác, đạo cụ hoặc bối cảnh riêng: **làm thêm, đừng dùng tạm thứ sai nghĩa.** Viết `scenes.js`
+cạnh song.json (thứ dùng lại nhiều bài thì đưa hẳn vào `scripts/world.js`):
 ```js
-PROP.la = (g, b) => { el(g, 0, 0, 40, 80, '#4fb342', .4); };          // b = phách hiện tại, dùng để cho nó cử động
-CAST.em = { ...CAST.nghe, c: '#ffd23f', d: '#e8b820', l: '#fff6cf', s: .7 };
+import { PROP, ACT, SET, CAST, THREE, mat, ball, cyl, pill, rbox, tube, star, grp } from '/world.js';
+PROP.o_to = () => grp(rbox(mat('#ff6f6f', .3), [0, .2, 0], [.8, .3, .4], .1), ...[-.25, .25].map(x => ball('#333333', [x, .05, .2], .1)));
+// tay = [x, y, z, xoay x, y, z, nắm 0-1], gốc ở chân nhân vật, vai cao 1.16, tay với tối đa .92; bỏ L thì đối xứng R
+ACT.lai_xe = b => ({ R: [.3, 1.1 + .05 * Math.sin(b * Math.PI), .75, 0, -.4, 0, .8], y: .03, face: 'cuoi' });
+CAST.em = { ...CAST.nghe, skin: '#ffd23f', dark: '#e8b820', light: '#fff6cf', s: .75 };
 ```
+`SET.ten = () => ({ g: nhóm, sky: [màu trên, màu dưới], tick(b, L) {} })`, xem mẫu trong `world.js`.
 
 ## Ngưỡng tự kiểm
 - Lời đầu tiên trước giây thứ 6; mỗi cảnh dưới 8 giây; đổi cỡ cảnh hoặc nền sau mỗi câu.
 - Một câu điệp khúc lặp ít nhất 3 lần, kèm một động tác bé làm theo được.
-- Từ 3 nền trở lên. Câu dưới 10 tiếng.
+- Từ 3 nền trở lên. Hình minh họa đúng từng câu, xem ảnh tắt tiếng vẫn hiểu chuyện. Câu dưới 10 tiếng.
 
 ## Nói thật với người dùng
-Hình đơn giản hơn 3D của Pinkfong và không có người đóng. Điểm mạnh là đồng nhất, rẻ, ra bài đều. Không hứa lượt xem hay
+Hình là 3D đơn giản, chưa bằng phim 3D của Pinkfong (không có lông, vải, diễn xuất tinh tế) và không có người đóng. Điểm mạnh là đồng nhất, rẻ, ra bài đều. Không hứa lượt xem hay
 doanh thu; con số và điều kiện nằm trong `references/kenh.md`.

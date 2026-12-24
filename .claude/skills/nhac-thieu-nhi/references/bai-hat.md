@@ -9,6 +9,20 @@ Cả bài chỉ có **một khuôn câu**, mỗi khổ đổi đúng một từ.
 3. **Khuôn khám phá** ("đi nào, xem trong rừng có gì"): mỗi khổ gặp một con vật, bắt chước một động tác.
 4. **Khuôn trốn tìm / đố:** cho thấy một phần, hỏi, lộ ra. Hợp màu sắc, con vật, xe.
 
+## Kịch bản cho bé 1-5 tuổi
+Viết câu chuyện trước, lời sau. Mỗi bài trả lời được 5 câu:
+1. **Bé muốn gì?** Một mong muốn đơn giản (đói, muốn ăn chuối).
+2. **Vướng gì?** Nhìn thấy được trên hình (tay lấm bùn, vi trùng bám), không chỉ nói bằng lời.
+3. **Ai giúp, làm thế nào?** Người lớn dịu dàng, không mắng. Điệp khúc là **các bước làm thật**, mỗi câu một bước, một động tác.
+4. **Đổi vai:** khổ 2 bố hoặc ông mắc đúng lỗi đó và bé là người nhắc. Bé xem thích vì được "dạy" người lớn.
+5. **Được gì?** Mong muốn ở câu 1 được đáp ứng, cả nhà ăn mừng rồi ôn lại động tác.
+
+- Mỗi cảnh một việc, một chỗ để nhìn. Trạng thái nối tiếp giữa các cảnh (tay bẩn thì bẩn cho tới lúc rửa).
+- Vi trùng, bóng tối, tiếng động: vẽ tinh nghịch, không đáng sợ. Nhân vật buồn thì được dỗ ngay ở câu sau.
+- Tempo 100-120 BPM. Tránh nháy sáng, rung máy, cắt cảnh dưới 2 giây.
+- Kiến thức sức khỏe, an toàn phải đúng (rửa tay: lòng, mu, kẽ, ngón cái, xả nước, lau khô). Chuối phải bóc vỏ mới ăn.
+- Mẫu đầy đủ: `assets/song.example.json`.
+
 ## Cấu trúc 1:45 - 3:00
 Mở đầu không lời 2 ô nhịp (thẻ tên bài) → khổ 1 → điệp khúc → khổ 2 → điệp khúc → khổ 3 → điệp khúc → cả nhà + tạm biệt.
 Bài dài 4-10 phút: thêm khổ (ông, em, bạn), không kéo dài khổ cũ.
@@ -36,7 +50,7 @@ phải nghe thử phát âm. Quyền dùng để kiếm tiền từ bản tạo 
 Mỗi câu trong song.json một dòng, kể cả câu lặp và câu không lời:
 ```
 [00:00.00]
-[00:04.10]Ôi ôi tay Nghé bẩn rồi
-[00:08.05]Vi trùng nhảy nhót khắp nơi
+[00:04.30]Nghé con nghịch bùn vui ghê
+[00:08.60]Ơ kìa, tay lấm lem rồi!
 ```
 Lệch 0,1-0,2 giây vẫn xem được.
