@@ -6,3 +6,8 @@ node_modules/
 !.env.example
 next-env.d.ts
 .data/
+
+# Video dựng bằng skill
+videos/*/build/
+videos/*/out/
+__pycache__/
