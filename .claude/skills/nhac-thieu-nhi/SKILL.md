@@ -31,7 +31,7 @@ Dừng cho người dùng duyệt sau bước 1 và bước 4: sửa lời và �
 5. **Bài hát thật.** `python scripts/prompt.py <bài>.json` ghi `prompt-nhac.md` gồm prompt tạo nhạc và prompt lấy mốc giờ cho
    Gemini. Đưa cả hai cho người dùng (cách dùng ở `bai-hat.md`), họ gửi lại MP3 và mốc giờ. Thêm `"audio": "bai.mp3",
    "lrc": "bai.lrc"` vào json, chạy lại `audio.py`.
-6. **Dựng.** `node scripts/render.cjs <bài>.json` → `out/<bài>.mp4` (chạy nền; máy 4 nhân không có card đồ họa mất @@TIME@@; máy có card: đặt `GPU=1`).
+6. **Dựng.** `node scripts/render.cjs <bài>.json` → `out/<bài>.mp4` (chạy nền; máy 4 nhân không có card đồ họa mất khoảng 10 phút cho bài 2 phút 17; máy có card: đặt `GPU=1`).
 7. **Kiểm tra.** `python scripts/qa.py <bài>.json`. Sửa hết `LỖI`, xem contact sheet. Bạn không nghe được âm thanh, nên
    nhờ người dùng nghe thử và đừng khẳng định nhạc đã hay.
 8. **Đăng.** Tiêu đề, mô tả, tag, cài đặt theo `references/kenh.md`.
