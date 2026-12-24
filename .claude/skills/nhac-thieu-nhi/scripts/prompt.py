@@ -15,9 +15,8 @@ out, verse = [], 0
 for i, l in enumerate(lines):
     if i == 0 or l["wipe"]:
         verse += l["kind"] not in TAGS
-        out.append(f"\n[{TAGS.get(l['kind'], f'Verse {verse}')}]")
-        if l["kind"] == "intro" and not l["text"]:
-            out.append("(instrumental, 4 seconds)")
+        # không ghi chú trong ngoặc tròn: Gemini coi đó là lời hát bè
+        out.append(f"\n[{'Instrumental Intro' if l['kind'] == 'intro' and not l['text'] else TAGS.get(l['kind'], f'Verse {verse}')}]")
     if l["text"]:
         out.append(l["text"])
 lyrics = "\n".join(out).strip()

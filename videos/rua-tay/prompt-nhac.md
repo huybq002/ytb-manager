@@ -12,8 +12,7 @@ Structure: short 4-second intro, then singing starts right away. No long solos, 
 Sing the lyrics exactly as written, in this order, one line at a time with a short breath between lines. Do not add, skip, translate or change any words. Words in square brackets are section labels, do not sing them.
 
 Lyrics:
-[Intro]
-(instrumental, 4 seconds)
+[Instrumental Intro]
 
 [Verse 1]
 Ôi ôi tay Nghé bẩn rồi
