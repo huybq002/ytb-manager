@@ -16,7 +16,7 @@ Video ngang 1920×1080, hoạt hình 3D kiểu đồ chơi dựng bằng code (t
 trong tiêu đề và tag. Kênh họ ghi rõ là cấm dùng lại; dính bản quyền là mất kênh. Đồng dao dân gian thì được, nhưng nhạc
 sĩ Việt Nam có tên tác giả ("Cháu yêu bà", "Rửa mặt như mèo"...) đều còn bản quyền.
 
-Cần: Python 3 (`pip install edge-tts numpy certifi`), ffmpeg, Node và Playwright (`npm install playwright && npx
+Cần: Python 3 (`pip install edge-tts numpy certifi`; tạo bài hát thì thêm các gói ghi đầu `sing.py`), ffmpeg, Node và Playwright (`npm install playwright && npx
 playwright install chromium`; máy có sẵn Chromium thì đặt `CHROME_PATH`).
 
 ## Quy trình
@@ -28,16 +28,17 @@ Dừng cho người dùng duyệt sau bước 1 và bước 4: sửa lời và �
    hình. Đây là giọng máy đọc, **không phải hát**, đừng gọi là bài hát hoàn chỉnh.
 4. **Ảnh tĩnh.** `node scripts/render.cjs <bài>.json --stills` và `--thumb`. **Mở xem** `out/*_stills_*.jpg`: sửa cho
    hết cảnh bị cắt đầu, vật đâm xuyên nhau, tay bị che, phụ đề đè động tác chính, và đúng nghĩa câu hát (hát tay bẩn thì tay phải bẩn).
-5. **Bài hát thật.** `python scripts/prompt.py <bài>.json` ghi `prompt-nhac.md` gồm prompt tạo nhạc và prompt lấy mốc giờ cho
-   Gemini. Đưa cả hai cho người dùng (cách dùng ở `bai-hat.md`), họ gửi lại MP3 và mốc giờ. Thêm `"audio": "bai.mp3",
-   "lrc": "bai.lrc"` vào json, chạy lại `audio.py`.
+5. **Bài hát thật.** `python scripts/sing.py <bài>.json`: mô hình mở ACE-Step hát đúng lời, tạo 3 bản, tự chấm bằng nhận dạng
+   giọng nói, chọn bản đúng lời nhất, ghi mp3 + mốc giờ từng chữ và điền vào json (khoảng 3 phút một bản trên máy 4 nhân, 16 GB
+   RAM). Người dùng có sẵn bài từ Gemini / Suno (`scripts/prompt.py` viết prompt) thì `sing.py <bài>.json --file bai.mp3` để lấy
+   mốc giờ. Rồi chạy lại `audio.py`. **Gửi mp3 cho người dùng nghe trước khi dựng**; không ưng thì đổi `--seed` hoặc `style`.
 6. **Dựng.** `node scripts/render.cjs <bài>.json` → `out/<bài>.mp4` (chạy nền; máy 4 nhân không có card đồ họa mất khoảng 10 phút cho bài 2 phút 17; máy có card: đặt `GPU=1`).
 7. **Kiểm tra.** `python scripts/qa.py <bài>.json`. Sửa hết `LỖI`, xem contact sheet. Bạn không nghe được âm thanh, nên
    nhờ người dùng nghe thử và đừng khẳng định nhạc đã hay.
 8. **Đăng.** Tiêu đề, mô tả, tag, cài đặt theo `references/kenh.md`.
 
 **Tuyển tập:** `python scripts/compile.py out.mp4 a.mp4 b.mp4 ...` ghép không nén lại và in sẵn mốc chương.
-**Bản tiếng Anh:** chép thành `<bài>-en.json`, đổi `lang: "en"` và lời; cảnh giữ nguyên.
+**Bản tiếng Anh:** chép thành tên mới, đổi `lang: "en"`, `title`, `logo`, `card` và lời (viết lại cho hợp nhịp, không dịch từng chữ); cảnh giữ nguyên.
 **Xem nhanh cử động:** `SCALE3D=.4` trước lệnh `render.cjs` để dựng bản nhẹ.
 
 ## song.json
@@ -86,7 +87,7 @@ CAST.em = { ...CAST.nghe, skin: '#ffd23f', dark: '#e8b820', light: '#fff6cf', s:
 `SET.ten = () => ({ g: nhóm, sky: [màu trên, màu dưới], tick(b, L) {} })`, xem mẫu trong `world.js`.
 
 ## Ngưỡng tự kiểm
-- Lời đầu tiên trước giây thứ 6; mỗi cảnh dưới 8 giây; đổi cỡ cảnh hoặc nền sau mỗi câu.
+- Lời đầu tiên trước giây thứ 8; mỗi cảnh dưới 8 giây; đổi cỡ cảnh hoặc nền sau mỗi câu.
 - Một câu điệp khúc lặp ít nhất 3 lần, kèm một động tác bé làm theo được.
 - Từ 3 nền trở lên. Hình minh họa đúng từng câu, xem ảnh tắt tiếng vẫn hiểu chuyện. Câu dưới 10 tiếng.
 

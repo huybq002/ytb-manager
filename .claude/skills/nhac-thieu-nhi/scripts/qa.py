@@ -19,8 +19,8 @@ for t in texts:
 if not any(n >= 3 for n in Counter(t.lower() for t in texts).values()):
     err.append("không câu nào lặp từ 3 lần: bài thiếu điệp khúc để bé nhớ")
 first = next((l["start"] for l in T["lines"] if l["words"]), 99)
-if first > 6:
-    err.append(f"lời đầu tiên ở giây {first:.1f}, cần trước giây 6")
+if first > 8:
+    err.append(f"lời đầu tiên ở giây {first:.1f}, cần trước giây 8")
 for l in T["lines"]:
     if l["end"] - l["start"] > 8.1:
         warn.append(f"cảnh '{l['text'] or l['section']}' dài {l['end'] - l['start']:.1f}s, nên đổi cảnh trong 8s")

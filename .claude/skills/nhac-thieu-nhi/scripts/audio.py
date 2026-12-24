@@ -221,7 +221,12 @@ def from_file(song, lines, f):
         off = song["offset"]
     print(f"Nhịp: {bpm} BPM, phách đầu {off:.2f}s (sai thì ghi bpm/offset vào song.json)")
     out = []
-    for ln, a, z in zip(lines, ts, ts[1:]):
+    for ln, a, z, row in zip(lines, ts, ts[1:], (r[1] for r in rows)):
+        marks = [(int(m) * 60 + float(s), w) for m, s, w in re.findall(r"<(\d+):([\d.]+)>(\S+)", row)]    # lrc do sing.py ghi: giờ từng chữ
+        if marks and [w for _, w in marks] == ln["text"].split():
+            ends = [t for t, _ in marks[1:]] + [min(z, marks[-1][0] + 1.2)]
+            out.append((a, z, [[w, round(t, 3), round(min(e, t + 1.2), 3)] for (t, w), e in zip(marks, ends)]))
+            continue
         sung = min(z - .1, a + max(2.0, .75 * len(ln["text"].split()) * 60 / bpm))
         out.append((a, z, spread(ln["text"], a, sung) if ln["text"] else []))
     return bpm, off, total, out, x

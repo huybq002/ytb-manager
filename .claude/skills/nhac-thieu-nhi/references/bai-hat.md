@@ -34,8 +34,19 @@ Bài dài 4-10 phút: thêm khổ (ông, em, bạn), không kéo dài khổ cũ.
 - An toàn: không cho nhân vật làm điều nguy hiểm mà không có hậu quả và lời nhắc; không dọa nạt, không máu.
 - Bài song ngữ: mỗi khổ một từ tiếng Anh, nói 3 lần, luôn có hình của đúng vật đó.
 
+## Chọn cách tạo giọng hát
+| Cách | Giá | Dùng kiếm tiền | Ghi chú |
+|---|---|---|---|
+| ACE-Step 1.5 (`sing.py`) | miễn phí, chạy trên máy | giấy phép MIT | tiếng Anh rõ lời; ngôn ngữ khác phải nghe kỹ |
+| Suno gói trả phí | khoảng 10 USD/tháng | có, bản tạo khi đang trả phí | bản miễn phí thì không |
+| Gemini | tùy gói | điều khoản chưa nói rõ | xem bên dưới |
+
+Giọng đọc (TTS như Kokoro, Edge, ElevenLabs, VieNeu) **không hát được**: chỉ dùng cho lời dẫn, câu chào.
+Khi đăng, khai báo nội dung tổng hợp nếu YouTube hỏi, và luôn tự viết lời, tự làm hình: nhạc hoàn toàn do AI bị YouTube loại khỏi
+phần chia tiền thuê bao từ tháng 12/2026 (theo báo chí; xem lại chính sách hiện hành).
+
 ## Tạo nhạc bằng Gemini
-Chạy `python scripts/prompt.py <bài>.json`, rồi dán cả hai prompt trong `prompt-nhac.md` vào câu trả lời cho người dùng:
+Chạy `python scripts/prompt.py <bài>.json`, rồi dán cả hai prompt trong `prompt-nhac-<bài>.md` vào câu trả lời cho người dùng:
 1. **Tạo bài hát:** Gemini → Công cụ → Tạo nhạc, chọn bản đầy đủ (khoảng 2-3 phút, có giới hạn số bài). Tạo 2-3 bản, chọn bản
    nghe rõ lời và hát đủ câu, tải **MP3**.
 2. **Lấy mốc giờ:** mở chat mới, đính kèm MP3, dán prompt 2, nhận các dòng `[mm:ss.xx]`.
