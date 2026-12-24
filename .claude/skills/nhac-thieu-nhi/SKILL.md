@@ -28,10 +28,13 @@ Dừng cho người dùng duyệt sau bước 1 và bước 4: sửa lời và �
    hình. Đây là giọng máy đọc, **không phải hát**, đừng gọi là bài hát hoàn chỉnh.
 4. **Ảnh tĩnh.** `node scripts/render.cjs <bài>.json --stills` và `--thumb`. **Mở xem** `out/*_stills_*.jpg`: sửa cho
    hết cảnh bị cắt đầu, vật đâm xuyên nhau, tay bị che, phụ đề đè động tác chính, và đúng nghĩa câu hát (hát tay bẩn thì tay phải bẩn).
-5. **Bài hát thật.** `python scripts/sing.py <bài>.json`: mô hình mở ACE-Step hát đúng lời, tạo 3 bản, tự chấm bằng nhận dạng
-   giọng nói, chọn bản đúng lời nhất, ghi mp3 + mốc giờ từng chữ và điền vào json (khoảng 3 phút một bản trên máy 4 nhân, 16 GB
-   RAM). Người dùng có sẵn bài từ Gemini / Suno (`scripts/prompt.py` viết prompt) thì `sing.py <bài>.json --file bai.mp3` để lấy
-   mốc giờ. Rồi chạy lại `audio.py`. **Gửi mp3 cho người dùng nghe trước khi dựng**; không ưng thì đổi `--seed` hoặc `style`.
+5. **Âm thanh thật.** Hỏi người dùng muốn kiểu nào, gửi mp3 (`build/<bài>/mix.wav` đổi sang mp3) cho họ **nghe trước khi dựng**:
+   - *Giọng đọc theo nhịp:* `sing.py <bài>.json --instrumental` tạo nhạc nền không lời rồi `audio.py` đặt từng cụm chữ rơi đúng
+     phách. Tiếng Anh dùng `en-US-AnaNeural` (giọng bé). Không thiếu lời, khớp phụ đề, nhưng là đọc chứ không hát. Khi kiếm tiền
+     thì tạo lại giọng này bằng Azure Speech gói trả phí: Edge TTS không có giấy phép thương mại rõ ràng.
+   - *Hát:* `sing.py <bài>.json` (ACE-Step) tạo 3 bản, tự chấm bằng nhận dạng giọng nói, chọn bản đúng lời nhất, ghi mp3 + mốc
+     giờ từng chữ. Bài có sẵn từ Gemini / Suno (`prompt.py` viết prompt): thêm `--file bai.mp3`. Rồi chạy lại `audio.py`.
+   Khoảng 3 phút mỗi bản trên máy 4 nhân, 16 GB RAM. Không ưng thì đổi `--seed`, `style` (hát) hoặc `music_style` (nền).
 6. **Dựng.** `node scripts/render.cjs <bài>.json` → `out/<bài>.mp4` (chạy nền; máy 4 nhân không có card đồ họa mất khoảng 10 phút cho bài 2 phút 17; máy có card: đặt `GPU=1`).
 7. **Kiểm tra.** `python scripts/qa.py <bài>.json`. Sửa hết `LỖI`, xem contact sheet. Bạn không nghe được âm thanh, nên
    nhờ người dùng nghe thử và đừng khẳng định nhạc đã hay.
@@ -46,7 +49,8 @@ Dừng cho người dùng duyệt sau bước 1 và bước 4: sửa lời và �
 |---|---|
 | `title`, `logo` | tên bài; chữ góc phải (tên kênh) |
 | `bpm`, `key` | nhịp bản nháp. Có `audio` thì tự dò; dò sai thì ghi `bpm`, `offset` (giây của phách đầu) |
-| `voice`, `voice_rate`, `voice_pitch` | giọng nháp Edge TTS, mặc định `vi-VN-HoaiMyNeural` |
+| `voice`, `voice_rate`, `voice_pitch` | giọng đọc Edge TTS, mặc định `vi-VN-HoaiMyNeural` / `en-US-AnaNeural` (giọng bé); `"+0%"`, `"+0Hz"` là giọng gốc |
+| `music` | nhạc nền không lời cho giọng đọc theo nhịp, do `sing.py --instrumental` tạo |
 | `audio`, `lrc` | bài hát thật và mốc giờ: mỗi câu một dòng `[mm:ss.xx]`, đủ cả câu không lời, dòng đầu `[00:00.00]` |
 | `thumbnail` | `text` (1-3 từ), `bg`, `cast` (1-2), `act`, `items` (tối đa 3) |
 | `sections` | danh sách đoạn: `id`, `kind` (intro, doan, dk, outro), `bg`, `card` (chữ to đầu đoạn), `lines`. `{"use": "dk"}` lặp lại đoạn đã có |

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tạo bài hát có người hát bằng ACE-Step 1.5 (mã mở, chạy trên máy), chấm theo lời, tự lấy mốc giờ từng chữ.
 python sing.py <song.json> [--takes 3] [--seed 1]    tạo bản hát, chọn bản đúng lời nhất
+python sing.py <song.json> --instrumental            chỉ tạo nhạc nền không lời, cho giọng đọc theo nhịp ("music" trong song.json)
 python sing.py <song.json> --file bai.mp3            chỉ lấy mốc giờ cho bài hát có sẵn (Gemini, Suno...)
 Ghi <tên>.mp3 + <tên>.lrc cạnh song.json và điền "audio", "lrc" vào song.json. Mọi bản nằm trong build/<tên>/takes.
 Cần: pip install torch torchaudio diffusers transformers accelerate soundfile faster-whisper; 16 GB RAM, 15 GB đĩa."""
@@ -22,7 +23,11 @@ def words(s):
     return re.findall(r"[^\W_]+(?:'[^\W_]+)?", s)
 
 
-def generate(song, lines, folder, takes, seed):
+BACKING = ("cheerful instrumental children's nursery rhyme backing track, no vocals, ukulele, marimba, glockenspiel, hand claps, light drums, "
+           "round bass, bouncy, playful, steady beat, simple and sparse so a child's voice can sit on top, clean mix")
+
+
+def generate(song, lines, folder, takes, seed, instrumental=False):
     import soundfile as sf
     import torch
     from diffusers import AceStepPipeline
@@ -37,10 +42,11 @@ def generate(song, lines, folder, takes, seed):
         p.to("cuda")
     out = []
     for s in range(seed, seed + takes):
-        o = p(prompt=song.get("style", STYLE), lyrics=lyric_text(lines, "Intro"), audio_duration=float(dur), bpm=song.get("bpm", 112),
+        o = p(prompt=song.get("music_style", BACKING) if instrumental else song.get("style", STYLE),
+              lyrics="[Instrumental]" if instrumental else lyric_text(lines, "Intro"), audio_duration=float(dur), bpm=song.get("bpm", 112),
               keyscale=f"{song.get('key', 'C')} major", timesignature="4", vocal_language=song.get("lang", "vi"),
               generator=torch.Generator().manual_seed(s))
-        f = folder / f"take{s}.wav"
+        f = folder / f"{'nhac' if instrumental else 'take'}{s}.wav"
         sf.write(f, o.audios[0].T.cpu().float().numpy(), 48000)
         out.append(f)
     return out
@@ -119,12 +125,21 @@ def write_lrc(path, lines, at, dur):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("song"); ap.add_argument("--takes", type=int, default=3); ap.add_argument("--seed", type=int, default=1); ap.add_argument("--file", nargs="+")
+    ap.add_argument("--instrumental", action="store_true")
     a = ap.parse_args()
     f, song, lines = load(a.song)
     if lines[0]["text"]:
         die("câu đầu phải là câu không lời (mở đầu)")
     folder = build_dir(f) / "takes"
     folder.mkdir(exist_ok=True)
+    if a.instrumental:
+        t = generate(song, lines, folder, 1, a.seed, True)[0]
+        dst = f.with_name(f.stem + "-nhac.mp3")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(t), "-b:a", "256k", str(dst)], check=True)
+        if not song.get("music"):
+            f.write_text(f.read_text(encoding="utf-8").replace("{", f'{{\n "music": "{dst.name}",', 1), encoding="utf-8")
+        print(f"XONG: {dst}")
+        sys.exit()
     files = a.file if a.file else generate(song, lines, folder, a.takes, a.seed)
     best = None
     for t in files:
