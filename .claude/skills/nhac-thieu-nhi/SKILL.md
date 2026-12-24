@@ -38,7 +38,8 @@ Dừng cho người dùng duyệt sau bước 1 và bước 4: sửa lời và �
 6. **Dựng.** `node scripts/render.cjs <bài>.json` → `out/<bài>.mp4` (chạy nền; máy 4 nhân không có card đồ họa mất khoảng 22 phút cho bài 2 phút 17; máy có card: đặt `GPU=1`). File gốc khoảng 137 MB (tải lên YouTube dùng file này); GitHub chặn trên 100 MB nên bản đưa lên repo nén lại: `ffmpeg -i vao.mp4 -c:v libx264 -crf 25 -preset medium -c:a copy -movflags +faststart ra.mp4`.
 7. **Kiểm tra.** `python scripts/qa.py <bài>.json`. Sửa hết `LỖI`, xem contact sheet. Bạn không nghe được âm thanh, nên
    nhờ người dùng nghe thử và đừng khẳng định nhạc đã hay.
-8. **Đăng.** Tiêu đề, mô tả, tag, cài đặt theo `references/kenh.md`.
+8. **Tài liệu đăng (bắt buộc, quy tắc của người dùng).** Mỗi video dựng xong phải kèm tiêu đề, mô tả, tag, 3 thumbnail để video dễ lan rộng: đọc
+   `references/dang-video.md`, viết khối `publish`, chạy `publish.py`, gửi `out/<bài>_youtube.md` cùng video. Không chờ được nhắc. Lịch đăng: `references/kenh.md`.
 
 **Tuyển tập:** `python scripts/compile.py out.mp4 a.mp4 b.mp4 ...` ghép không nén lại và in sẵn mốc chương.
 **Bản tiếng Anh:** chép thành tên mới, đổi `lang: "en"`, `title`, `logo`, `card` và lời (viết lại cho hợp nhịp, không dịch từng chữ); cảnh giữ nguyên.
