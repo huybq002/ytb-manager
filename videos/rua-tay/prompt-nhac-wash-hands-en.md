@@ -19,21 +19,21 @@ Baby Buffalo plays in the mud
 Uh-oh, look at my muddy hands!
 Rumble, rumble, my tummy says
 Yummy banana, time to eat!
-Wait, wait, wait, my little one!
+Wait, wait, wait, wait, my little one!
 Wash your hands before you eat
 
 [Chorus]
 Scrub, scrub, scrub, palm to palm
 Scrub, scrub, scrub, the backs of your hands
-Scrub, scrub, scrub, between your fingers
 Scrub, scrub, scrub, around your thumbs
-Splash, splash, splash, bye-bye germs!
+Splash, splash, bye-bye germs!
 Dry them off, all clean and fresh!
 
 [Verse 2]
 Daddy's home from the garden now
 Yummy banana, time to eat!
 Wait, wait, wait, Daddy, please!
+Wait, wait, please!
 Let me show you how to wash
 
 [Chorus]
@@ -74,17 +74,17 @@ Dưới đây là 32 dòng theo đúng thứ tự. Trả về đúng 32 dòng, m
 3. Uh-oh, look at my muddy hands!
 4. Rumble, rumble, my tummy says
 5. Yummy banana, time to eat!
-6. Wait, wait, wait, my little one!
+6. Wait, wait, wait, wait, my little one!
 7. Wash your hands before you eat
 8. Scrub, scrub, scrub, palm to palm
 9. Scrub, scrub, scrub, the backs of your hands
-10. Scrub, scrub, scrub, between your fingers
-11. Scrub, scrub, scrub, around your thumbs
-12. Splash, splash, splash, bye-bye germs!
-13. Dry them off, all clean and fresh!
-14. Daddy's home from the garden now
-15. Yummy banana, time to eat!
-16. Wait, wait, wait, Daddy, please!
+10. Scrub, scrub, scrub, around your thumbs
+11. Splash, splash, bye-bye germs!
+12. Dry them off, all clean and fresh!
+13. Daddy's home from the garden now
+14. Yummy banana, time to eat!
+15. Wait, wait, wait, Daddy, please!
+16. Wait, wait, please!
 17. Let me show you how to wash
 18. Scrub, scrub, scrub, palm to palm
 19. Scrub, scrub, scrub, the backs of your hands
