@@ -1,0 +1,37 @@
+{
+ "title": "Rửa Tay Cùng Bé Nghé",
+ "lang": "vi",
+ "bpm": 120,
+ "key": "C",
+ "logo": "Nhà Nghé",
+ "thumbnail": {"text": "RỬA TAY", "bg": "phong_tam", "cast": ["nghe"], "act": ["so"], "items": ["vi_trung", "bong_bong", "xa_phong"]},
+ "sections": [
+  {"id": "mo", "kind": "intro", "bg": "dong_lua", "card": "Rửa Tay Nào!", "lines": [
+   {"beats": 8, "cast": ["nghe"], "act": "vay"}]},
+  {"id": "nghe", "bg": "dong_lua", "lines": [
+   {"text": "Ôi ôi tay Nghé bẩn rồi", "act": "so", "cam": "can", "items": ["vi_trung"]},
+   {"text": "Vi trùng nhảy nhót khắp nơi", "act": "so", "cam": "toan", "items": ["vi_trung", "vi_trung", "vi_trung", "vi_trung"]},
+   {"text": "Mẹ ơi mẹ giúp con với", "cast": ["nghe"], "act": "khoc", "cam": "trung"},
+   {"text": "Có mẹ đây con ơi", "cast": ["me", "nghe"], "act": ["vay", "vo_tay"], "cam": "toan", "items": ["xa_phong"]}]},
+  {"id": "dk", "kind": "dk", "bg": "phong_tam", "lines": [
+   {"text": "Xoa xoa xoa, rửa tay nào", "cast": ["nghe"], "act": "xoa_tay", "cam": "can"},
+   {"text": "Xoa xoa xoa, rửa tay nào", "cast": ["me", "nghe"], "act": "xoa_tay", "cam": "toan", "items": ["bong_bong", "bong_bong", "xa_phong"]},
+   {"text": "Xoa xoa xoa, rửa tay nào", "bg": "san_choi", "cast": ["bo", "nghe", "me"], "act": "xoa_tay", "cam": "toan"},
+   {"text": "Tay sạch rồi, hoan hô!", "bg": "san_choi", "cast": ["bo", "nghe", "me"], "act": "nhay_cao", "cam": "toan", "items": ["sao", "sao"]}]},
+  {"id": "bo", "bg": "thanh_pho", "lines": [
+   {"text": "Ôi ôi tay Bố bẩn rồi", "cast": ["bo"], "act": "so", "cam": "can", "items": ["vi_trung"]},
+   {"text": "Bố vừa sửa xe xong thôi", "cast": ["bo"], "act": "chi", "cam": "toan", "items": ["oto", "vi_trung"]},
+   {"text": "Bố ơi lại đây với con", "cast": ["nghe", "bo"], "act": ["vay", "dung"], "cam": "trung"},
+   {"text": "Nghé dạy bố rửa tay", "cast": ["nghe", "bo"], "act": "vo_tay", "cam": "toan", "items": ["xa_phong"]}]},
+  {"use": "dk"},
+  {"id": "ba", "bg": "rung", "lines": [
+   {"text": "Ôi ôi tay Bà bẩn rồi", "cast": ["ba"], "act": "so", "cam": "can", "items": ["vi_trung"]},
+   {"text": "Bà vừa trồng cà rốt xong", "cast": ["ba"], "act": "nhay", "cam": "toan", "hold": "ca_rot", "items": ["ca_rot", "ca_rot"]},
+   {"text": "Trước khi ăn nhớ rửa tay", "cast": ["ba", "nghe"], "act": ["chi", "nhay"], "cam": "trung", "items": ["tao", "chuoi"]},
+   {"text": "Cả nhà cùng rửa tay", "cast": ["ba", "nghe", "ong"], "act": "vo_tay", "cam": "toan"}]},
+  {"use": "dk"},
+  {"id": "ket", "kind": "outro", "bg": "san_choi", "lines": [
+   {"text": "Cả nhà mình sạch thơm tho", "cast": ["ong", "me", "nghe", "bo", "ba"], "act": "nhay", "cam": "toan"},
+   {"text": "Tạm biệt các bạn nhé!", "bg": "dong_lua", "cast": ["ong", "me", "nghe", "bo", "ba"], "act": "vay", "cam": "toan", "items": ["tim", "tim"]}]}
+ ]
+}

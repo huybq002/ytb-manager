@@ -28,8 +28,9 @@ Dừng cho người dùng duyệt sau bước 1 và bước 4: sửa lời và �
    hình. Đây là giọng máy đọc, **không phải hát**, đừng gọi là bài hát hoàn chỉnh.
 4. **Ảnh tĩnh.** `node scripts/render.cjs <bài>.json --stills` và `--thumb`. **Mở xem** `out/*_stills_*.jpg`: sửa cho
    hết cảnh bị cắt đầu, đạo cụ đè mặt, phụ đề che động tác chính, vật chìm vào nền cùng màu.
-5. **Bài hát thật.** Người dùng tạo ở Suno (đưa họ lời và mô tả phong cách theo `bai-hat.md`) hoặc thu âm, rồi đưa file.
-   Thêm `"audio": "bai.mp3", "lrc": "bai.lrc"` vào json, chạy lại `audio.py`.
+5. **Bài hát thật.** `python scripts/prompt.py <bài>.json` ghi `prompt-nhac.md` gồm prompt tạo nhạc và prompt lấy mốc giờ cho
+   Gemini. Đưa cả hai cho người dùng (cách dùng ở `bai-hat.md`), họ gửi lại MP3 và mốc giờ. Thêm `"audio": "bai.mp3",
+   "lrc": "bai.lrc"` vào json, chạy lại `audio.py`.
 6. **Dựng.** `node scripts/render.cjs <bài>.json` → `out/<bài>.mp4` (bài 108 giây mất khoảng 50 giây trên máy 4 nhân).
 7. **Kiểm tra.** `python scripts/qa.py <bài>.json`. Sửa hết `LỖI`, xem contact sheet. Bạn không nghe được âm thanh, nên
    nhờ người dùng nghe thử và đừng khẳng định nhạc đã hay.
