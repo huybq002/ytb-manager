@@ -30,7 +30,7 @@ npm run build
 npm run build:cloud
 ```
 
-Mở http://localhost:3000/dashboard. Không có mock data mặc định. Tạo project Supabase Free riêng, chạy migration SQL ở `supabase/migrations/001_core.sql`, cấu hình biến môi trường và tạo người dùng trong Auth Dashboard (tắt public signup). Đăng nhập bằng email/password.
+Mở http://localhost:3000/dashboard. Không có mock data mặc định. Mở http://localhost:3000/preview để xem giao diện với dữ liệu minh họa độc lập, không cần tài khoản; các thao tác ghi dữ liệu và OAuth đều bị vô hiệu hóa trong chế độ xem thử. Dashboard hỗ trợ giao diện sáng/tối, điều hướng responsive và lọc theo nền tảng, dự án, kênh, thời gian. Tạo project Supabase Free riêng, chạy migration SQL ở `supabase/migrations/001_core.sql`, cấu hình biến môi trường và tạo người dùng trong Auth Dashboard (tắt public signup). Đăng nhập bằng email/password.
 
 **Không commit .env, .dev.vars hoặc bất kỳ khóa thật nào.**
 
