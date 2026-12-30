@@ -4,7 +4,7 @@ import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
 const root=fileURLToPath(new URL("..",import.meta.url)),db=new PGlite();
 await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key);create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint)");
-for(const file of ["001_core.sql","002_analytics.sql"]){
+for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql"]){
  const sql=await fs.readFile(root+"/supabase/migrations/"+file,"utf8");
  // gen_random_uuid is built into Postgres; managed Supabase provides pgcrypto.
  await db.exec(sql.replace("create extension if not exists pgcrypto;",""));
@@ -33,7 +33,28 @@ const c=await call("select report_rows($1,'contents',$2,$3,$4,$5,$6,1) r",args);
 const noAccess=await call("select report_overview($1,$2,$3,'views',$4,$5,$6) r",[owner,'2026-12-01','2026-12-29','youtube',null,foreign]);assert.equal(noAccess.series.length,0);assert.equal(noAccess.contentCount,0);
 await db.exec(`insert into sync_jobs(channel_id,status,cursor) values('${channel}','partial','resume-here');`);
 const resume=await call("select resume_sync($1) r",[channel]);assert.ok(resume);const resumed=(await db.query("select cursor,status from sync_jobs where id=$1",[resume])).rows[0];assert.equal(resumed.cursor,"resume-here");assert.equal(resumed.status,"queued");
+// OAuth MCP: one-time code, wrong PKCE cannot consume, scope/resource and client binding, rotation, revocation.
+const mcpResource="https://manager.example.com/api/mcp",redirect="http://localhost:8934/callback";
+const oauthClient=await call("select register_mcp_oauth_client($1,$2,$3,$4) r",["Claude",[redirect],"none",null]);
+const code="a".repeat(64),access="b".repeat(64),refresh="c".repeat(64),nextAccess="d".repeat(64),nextRefresh="e".repeat(64);
+assert.equal(await call("select issue_mcp_oauth_code($1,$2,$3,$4,$5,$6) r",[owner,oauthClient,code,redirect,"challenge",mcpResource]),true);
+const exchange=(challenge)=>call("select exchange_mcp_oauth_code($1,$2,$3,$4,$5,$6,$7) r",[oauthClient,code,redirect,challenge,mcpResource,access,refresh]);
+assert.equal(await exchange("wrong"),false);
+assert.equal(await exchange("challenge"),true);
+assert.equal(await exchange("challenge"),false);
+const consume=async(hash,resource)=>(await db.query("select * from consume_mcp_oauth_token($1,$2)",[hash,resource])).rows;
+assert.deepEqual(await consume(access,"https://other.example.com/mcp"),[]);
+assert.equal((await consume(access,mcpResource))[0].owner_id,owner);
+const rotate=()=>call("select refresh_mcp_oauth_grant($1,$2,$3,$4,$5) r",[oauthClient,refresh,mcpResource,nextAccess,nextRefresh]);
+assert.equal(await rotate(),true);assert.equal(await rotate(),false);
+assert.deepEqual(await consume(access,mcpResource),[]);
+assert.equal((await consume(nextAccess,mcpResource))[0].owner_id,owner);
+await db.query("select revoke_mcp_oauth_grant($1,$2)",[oauthClient,nextRefresh]);
+assert.deepEqual(await consume(nextAccess,mcpResource),[]);
 await db.exec("set role authenticated");
+await assert.rejects(db.query("select * from mcp_oauth_grants"));
+await assert.rejects(db.query("select * from consume_mcp_oauth_token($1,$2)",[access,mcpResource]));
+
 await assert.rejects(db.query("select report_overview($1,$2,$3,'views',$4,$5,$6)",args));await assert.rejects(db.query("select * from research_items"));
 console.log("SQL regression: paging, count, snapshot zero, owner isolation, resume cursor and RPC grants passed");
 await db.close();

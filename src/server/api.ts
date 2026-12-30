@@ -6,6 +6,8 @@ import { assertOrigin,session,login,logout } from "./auth.ts";
 import { uploadMedia,removeMedia } from "./media.ts";
 import { report,validDate } from "./reports.ts";
 import { research } from "./research.ts";
+import {issueKey,listKeys,deleteKey} from "./mcp-keys.ts";
+import {listGrants,revokeGrant} from "./mcp-oauth.ts";
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"cache-control":"no-store"}});
 const uuid=(s:unknown):s is string=>typeof s==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const selectChannel="id,platform,external_id,title,avatar_url,project_id,scopes,status,next_sync_at,last_synced_at,last_error";
@@ -27,6 +29,17 @@ export async function handle(env:Env,r:Request,path:string[]){
   const ownedChannel=async(cid:unknown)=>{if(!uuid(cid))throw new ApiError(400,"Invalid channel ID");const [c]=await db.list<Channel>("channels",{...own,id:eq(cid),select:selectChannel});if(!c)throw new ApiError(404,"Kênh không tồn tại");return c;};
   const ownedProject=async(pid:unknown)=>{if(pid===null||pid===undefined||pid==="")return null;if(!uuid(pid))throw new ApiError(400,"Invalid project");if(!(await db.list("projects",{...own,id:eq(pid),select:"id"})).length)throw new ApiError(404,"Project not found");return pid;};
   if(resource==="auth"&&id==="me"&&method==="GET")return json({user});
+  // Session-only management; MCP bearer credentials cannot access the dashboard API.
+  if(resource==="mcp-grants"){
+   if(method==="GET"&&!id)return json(await listGrants(db,owner));
+   if(method==="DELETE"&&uuid(id)){await revokeGrant(db,owner,id);return json({ok:true});}
+  }
+  if(resource==="mcp-keys"){
+   if(method==="GET"&&!id)return json(await listKeys(db,owner));
+   if(method==="POST"&&!id){const b=await r.json();return json(await issueKey(db,owner,b?.label),201);}
+   if(method==="DELETE"&&uuid(id)){await deleteKey(db,owner,id);return json({ok:true});}
+  }
+
   if(resource==="research")return json(await research(db,owner,r,id,action));
   if(["overview","metrics","contents"].includes(resource)&&method==="GET")return json(await report(db,owner,resource,new URL(r.url).searchParams));
   if(resource==="oauth"&&isPlatform(id)&&method==="GET"){
@@ -100,7 +113,11 @@ export async function handle(env:Env,r:Request,path:string[]){
    }
    if(method==="DELETE"&&uuid(id)){await removeMedia(env,db,owner,id);return json({ok:true});}
   }
-  if(resource==="usage"&&method==="GET")return json({...await db.rpc<object>("resource_usage"),r2_enabled:env.ENABLE_R2==="true"});
+  if(resource==="usage"&&method==="GET"){
+   const usage=await db.rpc<{operations?:Record<string,number>}>("resource_usage");
+   const operations=Object.fromEntries(Object.entries(usage.operations||{}).filter(([k])=>!k.startsWith("mcp_read:")&&!k.startsWith("mcp_issue:")&&!k.startsWith("mcp_oauth_issue:")));
+   return json({...usage,operations,r2_enabled:env.ENABLE_R2==="true"});
+  }
   throw new ApiError(404,"Endpoint not found");
  }catch(e){const er=e instanceof ApiError?e:new ApiError(500,"Lỗi xử lý. Kiểm tra cấu hình và logs.");if(!(e instanceof ApiError)) console.error("API failure",e instanceof Error?e.name:"unknown");return json({error:er.message},er.status>=400&&er.status<=599?er.status:502);}
 }
