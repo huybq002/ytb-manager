@@ -56,3 +56,6 @@ Không cài dịch vụ AI trả phí, Redis, máy chủ VPS, domain mua hoặc 
 
 ## Analytics 2.1 (nhánh tính năng)
 Xem [docs/ANALYTICS_2_1.md](docs/ANALYTICS_2_1.md) về migration 002, bộ lọc báo cáo và CSV, trạng thái đồng bộ partial/resume, danh sách nghiên cứu đối thủ thủ công, trang chính sách bản nháp và smoke test OAuth. Không deploy web/worker chỉ một phần; migration cần được xét duyệt và chạy trước.
+
+## AI & SEO / Kế hoạch & KPI (P1 + P2)
+See [docs/AI_WORKSPACE.md](docs/AI_WORKSPACE.md) for the new rule-based workspace, existing MCP analysis flow, calendar, report history and KPI comparison. Apply additive migration 005 before production deploy.

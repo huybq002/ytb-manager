@@ -4,7 +4,7 @@ import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
 const root=fileURLToPath(new URL("..",import.meta.url)),db=new PGlite();
 await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key);create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint)");
-for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql"]){
+for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql","005_ai_workspace.sql"]){
  const sql=await fs.readFile(root+"/supabase/migrations/"+file,"utf8");
  // gen_random_uuid is built into Postgres; managed Supabase provides pgcrypto.
  await db.exec(sql.replace("create extension if not exists pgcrypto;",""));
@@ -51,10 +51,20 @@ assert.deepEqual(await consume(access,mcpResource),[]);
 assert.equal((await consume(nextAccess,mcpResource))[0].owner_id,owner);
 await db.query("select revoke_mcp_oauth_grant($1,$2)",[oauthClient,nextRefresh]);
 assert.deepEqual(await consume(nextAccess,mcpResource),[]);
+const insight=await call("select assistant_channel_insights($1,$2,$3,null,null,null,null,0) r",[owner,"2026-12-01","2026-12-29"]);
+assert.equal(insight.items.length,1);assert.equal(insight.items[0].id,channel);assert.equal(insight.items[0].content_count,300);assert.ok(insight.items[0].observations.some(x=>x.source==="youtube.data"&&x.value===0));
+const filtered=await call("select assistant_channel_insights($1,$2,$3,null,null,$4,null,0) r",[owner,"2026-12-01","2026-12-29",foreign]);assert.equal(filtered.items.length,0);
+await assert.rejects(db.query("insert into assistant_entries(owner_id,channel_id,kind,title,scheduled_on) values ($1,$2,'calendar','foreign',current_date)",[owner,foreign]));
+await db.query("insert into assistant_entries(owner_id,channel_id,kind,title,scheduled_on) values ($1,$2,'calendar','Plan',current_date)",[owner,channel]);
+await db.query("insert into assistant_entries(owner_id,kind,title,created_at) values ($1,'report','Old',now()-interval '31 days'),($1,'report','New',now())",[owner]);
+await db.query("select prune_expired()");
+assert.equal((await db.query("select count(*)::int n from assistant_entries where owner_id=$1",[owner])).rows[0].n,2);
 await db.exec("set role authenticated");
 await assert.rejects(db.query("select * from mcp_oauth_grants"));
 await assert.rejects(db.query("select * from consume_mcp_oauth_token($1,$2)",[access,mcpResource]));
 
 await assert.rejects(db.query("select report_overview($1,$2,$3,'views',$4,$5,$6)",args));await assert.rejects(db.query("select * from research_items"));
+await assert.rejects(db.query("select * from assistant_entries"));
+await assert.rejects(db.query("select assistant_channel_insights($1,$2,$3,null,null,null,null,0)",[owner,"2026-12-01","2026-12-29"]));
 console.log("SQL regression: paging, count, snapshot zero, owner isolation, resume cursor and RPC grants passed");
 await db.close();
