@@ -34,6 +34,10 @@ Mở http://localhost:3000/dashboard. Không có mock data mặc định. Mở h
 
 **Không commit .env, .dev.vars hoặc bất kỳ khóa thật nào.**
 
+## Bàn giao cho AI / cộng tác viên
+
+Xem [docs/HANDOFF.md](docs/HANDOFF.md) để biết trạng thái triển khai, cấu hình OAuth, bản đồ mã nguồn, giới hạn và các việc ưu tiên tiếp theo.
+
 ## Deploy
 
 Xem [docs/DEPLOY_FREE.md](docs/DEPLOY_FREE.md) để cấu hình Supabase, Cloudflare, OAuth, ImageKit, R2, queue và GitHub Actions. Chỉ deploy khi đã xác nhận các tài khoản dùng gói miễn phí. Workflow deploy phải kích hoạt thủ công; CI chỉ build/test.
