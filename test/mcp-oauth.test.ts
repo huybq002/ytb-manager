@@ -42,20 +42,37 @@ test("authorize requires PKCE and exact registered redirect; consent escapes unt
  const r=await get(base);assert.equal(r.status,200);
  // HTML form navigation must preserve its same-origin Origin header.
  assert.equal(r.headers.get("referrer-policy"),"same-origin");
- assert.match(r.headers.get("set-cookie")!,/mcp_csrf=csrf_[a-f0-9]{64}/);
+ assert.match(r.headers.get("set-cookie")!,/__Host-mcp_csrf_[a-f0-9]{32}=csrf_[a-f0-9]{64}; Max-Age=900; Path=\/; HttpOnly; SameSite=Lax; Secure/);
+ assert.ok(r.headers.get("content-security-policy")!.includes("form-action 'self' "+redirect+";"));
  assert.match(r.headers.get("content-security-policy")!,/frame-ancestors 'none'/);
  const html=await r.text();assert.ok(html.includes("&lt;script&gt;bad&lt;/script&gt;"));assert.ok(!html.includes("<script>bad</script>"));
 });
-test("cross-site, missing CSRF, and unauthenticated approval cannot issue a code",async(t)=>{
+async function flow(params:Record<string,string>,sessionCookie=""){
+ const r=await authorizeGet(env,new Request(env.APP_URL+"/oauth/authorize?"+new URLSearchParams(params),{headers:{cookie:sessionCookie}}));
+ assert.equal(r.status,200);return readFlow(r,params);
+}
+async function readFlow(r:Response,params:Record<string,string>){
+ const cookie=r.headers.get("set-cookie")!.split(";")[0],csrf=cookie.split("=")[1];
+ assert.ok((await r.text()).includes('name="csrf" value="'+csrf+'"'));
+ return {cookie,p:{...params,csrf,decision:"approve"} as Record<string,string>};
+}
+test("cross-site and opaque requests without same-origin metadata cannot issue codes",async(t)=>{
  const f=t.mock.method(globalThis,"fetch",async(input:string)=>{assert.ok(input.includes("/mcp_oauth_clients"));return Response.json([client]);});
- const p={...await baseParams(),csrf:"csrf",decision:"approve"};
- assert.equal((await authorizePost(env,form("/oauth/authorize",p,{origin:"https://evil.test",cookie:"mcp_csrf=csrf"}))).status,403);
- assert.equal((await authorizePost(env,form("/oauth/authorize",p,{origin:"null",cookie:"mcp_csrf=csrf"}))).status,403);
- assert.equal((await authorizePost(env,form("/oauth/authorize",p,{cookie:"mcp_csrf=csrf"}))).status,403);
- assert.equal((await authorizePost(env,form("/oauth/authorize",p,{origin:env.APP_URL}))).status,403);
- assert.equal(f.mock.callCount(),0);
- assert.equal((await authorizePost(env,form("/oauth/authorize",p,{origin:env.APP_URL,cookie:"mcp_csrf=csrf"}))).status,403);
+ const a=await flow(await baseParams());
+ const headers={cookie:a.cookie};
+ for(const h of [{origin:"https://evil.test","sec-fetch-site":"same-origin"},{origin:"null"},{origin:"null","sec-fetch-site":"cross-site"},{origin:env.APP_URL,"sec-fetch-site":"same-site"},{}]){
+  const r=await authorizePost(env,form("/oauth/authorize",a.p,{...headers,...h}));
+  assert.equal(r.status,403);assert.match(await r.text(),/OAUTH_ORIGIN/);
+ }
  assert.equal(f.mock.callCount(),1);
+});
+test("expired CSRF is recoverable; unauthenticated approval cannot issue a code",async(t)=>{
+ const f=t.mock.method(globalThis,"fetch",async(input:string)=>{assert.ok(input.includes("/mcp_oauth_clients"));return Response.json([client]);});
+ const params=await baseParams(),a=await flow(params);
+ const expired=await authorizePost(env,form("/oauth/authorize",a.p,{origin:env.APP_URL}));
+ assert.equal(expired.status,403);const fresh=await readFlow(expired.clone(),params);assert.match(await expired.text(),/OAUTH_CSRF/);assert.notEqual(fresh.cookie,a.cookie);
+ const next=await authorizePost(env,form("/oauth/authorize",fresh.p,{origin:env.APP_URL,cookie:fresh.cookie}));
+ assert.equal(next.status,403);assert.match(await next.text(),/OAUTH_SESSION/);assert.equal(f.mock.callCount(),3);
 });
 test("consent approval binds code hash to signed-in owner/client/redirect/resource; state and iss preserved",async(t)=>{
  let saved:Record<string,string>;
@@ -64,15 +81,45 @@ test("consent approval binds code hash to signed-in owner/client/redirect/resour
   if(input.includes("/auth/v1/user"))return Response.json({id:"owner",email:"owner@example.test"});
   assert.ok(input.endsWith("/rpc/issue_mcp_oauth_code"));saved=JSON.parse(String(init.body));return Response.json(true);
  });
- const p={...await baseParams(),csrf:"csrf",decision:"approve"};
- const r=await authorizePost(env,form("/oauth/authorize",p,{origin:env.APP_URL,cookie:"mcp_csrf=csrf; ytb_session=jwt"}));
+ const a=await flow(await baseParams(),"ytb_session=jwt");
+ const r=await authorizePost(env,form("/oauth/authorize",a.p,{origin:env.APP_URL,cookie:a.cookie+"; ytb_session=jwt"}));
  assert.equal(r.status,303);const url=new URL(r.headers.get("location")!);
  assert.equal(url.origin,new URL(redirect).origin);assert.equal(url.searchParams.get("state"),"state-1");assert.equal(url.searchParams.get("iss"),env.APP_URL);
- assert.deepEqual(saved!,{p_owner:"owner",p_client:clientId,p_hash:await digest(url.searchParams.get("code")!),p_redirect:redirect,p_challenge:p.code_challenge,p_resource:endpoint});
+ assert.deepEqual(saved!,{p_owner:"owner",p_client:clientId,p_hash:await digest(url.searchParams.get("code")!),p_redirect:redirect,p_challenge:a.p.code_challenge,p_resource:endpoint});
+ assert.equal(r.headers.get("set-cookie")!.split("=")[0],a.cookie.split("=")[0]);assert.match(r.headers.get("set-cookie")!,/Max-Age=0/);
+});
+test("parallel OAuth flows stay independent; opaque same-origin POST needs exact flow cookie",async(t)=>{
+ let issued=0;
+ t.mock.method(globalThis,"fetch",async(input:string)=>{
+  if(input.includes("/mcp_oauth_clients"))return Response.json([client]);
+  if(input.includes("/auth/v1/user"))return Response.json({id:"owner"});
+  assert.ok(input.endsWith("/rpc/issue_mcp_oauth_code"));issued++;return Response.json(true);
+ });
+ const p=await baseParams(),a=await flow(p),b=await flow({...p,state:"another-state"});
+ assert.notEqual(a.cookie.split("=")[0],b.cookie.split("=")[0]);
+ const h={origin:"null","sec-fetch-site":"same-origin",cookie:b.cookie+"; ytb_session=jwt"};
+ const wrong=await authorizePost(env,form("/oauth/authorize",a.p,h));assert.equal(wrong.status,403);assert.match(await wrong.text(),/OAUTH_CSRF/);assert.equal(issued,0);
+ for(const x of [a,b])assert.equal((await authorizePost(env,form("/oauth/authorize",x.p,{...h,cookie:a.cookie+"; "+b.cookie+"; ytb_session=jwt"}))).status,303);
+ assert.equal(issued,2);
+});
+test("login redirect preserves origin policy, session cookies and fresh consent",async(t)=>{
+ t.mock.method(globalThis,"fetch",async(input:string)=>{
+  if(input.includes("/mcp_oauth_clients"))return Response.json([client]);
+  if(input.includes("/auth/v1/token"))return Response.json({access_token:"jwt",refresh_token:"refresh",expires_in:3600,user:{id:"owner"}});
+  if(input.includes("/auth/v1/user"))return Response.json({id:"owner"});
+  assert.ok(input.endsWith("/rpc/issue_mcp_oauth_code"));return Response.json(true);
+ });
+ const params=await baseParams(),a=await flow(params);
+ const result=await authorizePost(env,form("/oauth/authorize",{...a.p,decision:"login",email:"test@example.test",password:"test"},{origin:env.APP_URL,cookie:a.cookie}));
+ assert.equal(result.status,303);assert.equal(result.headers.get("referrer-policy"),"same-origin");assert.equal(result.headers.getSetCookie().length,2);
+ const next=await authorizeGet(env,new Request(result.headers.get("location")!,{headers:{cookie:"ytb_session=jwt; "+a.cookie}}));
+ const fresh=await readFlow(next.clone(),params);assert.match(await next.text(),/Cấp quyền chỉ đọc/);assert.notEqual(fresh.cookie,a.cookie);
+ assert.equal((await authorizePost(env,form("/oauth/authorize",fresh.p,{origin:env.APP_URL,cookie:fresh.cookie+"; ytb_session=jwt"}))).status,303);
 });
 test("declining consent returns access_denied with state and issuer, no code",async(t)=>{
  t.mock.method(globalThis,"fetch",async()=>Response.json([client]));
- const r=await authorizePost(env,form("/oauth/authorize",{...await baseParams(),csrf:"csrf",decision:"deny"},{origin:env.APP_URL,cookie:"mcp_csrf=csrf"}));
+ const a=await flow(await baseParams());
+ const r=await authorizePost(env,form("/oauth/authorize",{...a.p,decision:"deny"},{origin:env.APP_URL,cookie:a.cookie}));
  const u=new URL(r.headers.get("location")!);assert.equal(u.searchParams.get("error"),"access_denied");assert.equal(u.searchParams.get("iss"),env.APP_URL);assert.equal(u.searchParams.get("state"),"state-1");assert.equal(u.searchParams.get("code"),null);
 });
 test("token exchange binds hash and PKCE verifier, rejects wrong resource and denied/replayed code",async(t)=>{
