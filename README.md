@@ -38,6 +38,10 @@ Mở http://localhost:3000/dashboard. Không có mock data mặc định. Mở h
 
 Xem [docs/HANDOFF.md](docs/HANDOFF.md) để biết trạng thái triển khai, cấu hình OAuth, bản đồ mã nguồn, giới hạn và các việc ưu tiên tiếp theo.
 
+## Kết nối AI qua MCP
+
+Xem [docs/MCP.md](docs/MCP.md) để cài MCP chỉ đọc cho Codex và Claude Code, cấu hình khóa riêng và áp dụng migration 002 trước khi deploy.
+
 ## Deploy
 
 Xem [docs/DEPLOY_FREE.md](docs/DEPLOY_FREE.md) để cấu hình Supabase, Cloudflare, OAuth, ImageKit, R2, queue và GitHub Actions. Chỉ deploy khi đã xác nhận các tài khoản dùng gói miễn phí. Workflow deploy phải kích hoạt thủ công; CI chỉ build/test.
