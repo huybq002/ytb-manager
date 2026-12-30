@@ -41,7 +41,7 @@ async function youtube(db:Db,env:Env,c:Channel,access:string,cursor?:string):Pro
      if(m) out.metrics.push(m);
     }
    }
-  } catch(e) {out.warnings.push("YouTube Analytics report unavailable: "+(e instanceof ApiError?e.status:"network"));}
+  } catch(e) {if(e instanceof ApiError&&(e.status===401||e.status===429))throw e;out.warnings.push("YouTube Analytics report unavailable: "+(e instanceof ApiError?e.status:"network"));}
  }
  if(!cursor) {
   await report({dimensions:"day",metrics:"views,engagedViews,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained,subscribersLost"},"channel",yesterday());
@@ -60,10 +60,12 @@ async function tiktok(db:Db,c:Channel,access:string,cursor?:string):Promise<Sync
  const out:SyncResult={contents:[],metrics:[],warnings:[]};
  await reserve(db,"tiktok");
  const user=await jsonFetch<Raw>("https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url,follower_count,following_count,likes_count,video_count",{headers:bearer(access)});
+ if(user.error?.code==="access_token_invalid")throw new ApiError(401,"Cần cấp lại quyền TikTok");
  if(!user.data?.user) throw new ApiError(403,"TikTok user info unavailable");
  out.metrics.push(...mapStats("channel",c.external_id,user.data.user,ttMap,"tiktok.display"));
  await reserve(db,"tiktok");
  const d=await jsonFetch<Raw>("https://open.tiktokapis.com/v2/video/list/?fields=id,title,video_description,create_time,cover_image_url,share_url,duration,view_count,like_count,comment_count,share_count",{method:"POST",headers:{...bearer(access),"content-type":"application/json"},body:JSON.stringify({max_count:20,...(cursor?{cursor:Number(cursor)}:{})})});
+ if(d.error?.code==="access_token_invalid")throw new ApiError(401,"Cần cấp lại quyền TikTok");
  if(d.error?.code&&d.error.code!=="ok") throw new ApiError(403,"TikTok video.list permission required");
  for(const v of d.data?.videos||[]) {
   out.contents.push({external_id:v.id,title:v.title||v.video_description||"TikTok",url:v.share_url,thumbnail_url:v.cover_image_url,published_at:v.create_time?new Date(v.create_time*1000).toISOString():undefined,duration_seconds:v.duration,format:"video"});
@@ -87,7 +89,7 @@ async function facebook(db:Db,env:Env,c:Channel,access:string,cursor?:string):Pr
  for(const v of out.contents.slice(0,5)){
   for(const [name,key,u] of [["total_video_views","views","count"],["total_video_view_total_time","watch_milliseconds","milliseconds"],["total_video_avg_time_watched","avg_watch_milliseconds","milliseconds"]]){
    try{const d=await get(v.external_id+"/video_insights",{metric:name});const m=metric("content",v.external_id,key,d.data?.[0]?.values?.[0]?.value,"facebook.video_insights",{unit:u});if(m) out.metrics.push(m);}
-   catch(e){out.warnings.push("Facebook "+name+" unavailable");}
+   catch(e){if(e instanceof ApiError&&(e.status===401||e.status===429))throw e;out.warnings.push("Facebook "+name+" unavailable");}
   }
  }
  return out;

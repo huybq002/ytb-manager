@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { chartSeries,fmt,names,type Channel,type Metric } from "./model";
 const paths:Record<string,ReactNode>={
+ research:<><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M4 20h8"/></>,
  overview:<><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
  channels:<><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></>,
  content:<><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4z"/></>,
@@ -17,13 +18,13 @@ export function Icon({name,size=18}:{name:string;size?:number}){return <svg aria
 export function PlatformIcon({platform,size=24}:{platform:string;size?:number}){return <span className={"platform-icon "+platform} style={{width:size,height:size}} aria-label={names[platform]||platform}>
  {platform==="youtube"?<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="4"/><path fill="white" d="m10 9 6 3-6 3z"/></svg>:platform==="tiktok"?<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" aria-hidden="true"><path d="M14 3v12a4 4 0 1 1-4-4m4-8c0 4 3 6 7 6"/></svg>:<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14 21v-8h3l.5-3H14V8c0-1 .3-2 2-2h2V3h-3c-3.2 0-5 1.8-5 5v2H7v3h3v8z"/></svg>}
  </span>}
-export function Status({value}:{value:string}){const t:Record<string,string>={connected:"Đã kết nối",reauth_required:"Cần xác thực",manual:"Thủ công",queued:"Đang chờ",running:"Đang chạy",done:"Hoàn tất",failed:"Lỗi",ready:"Sẵn sàng",reserved:"Chờ xác nhận"};const tone=["connected","done","ready"].includes(value)?"success":["queued","manual","reserved","reauth_required"].includes(value)?"warning":value==="failed"?"danger":"info";return <span className={"status "+tone}><i/>{t[value]||value}</span>}
+export function Status({value}:{value:string}){const t:Record<string,string>={connected:"Đã kết nối",reauth_required:"Cần xác thực",manual:"Thủ công",queued:"Đang chờ",running:"Đang chạy",done:"Hoàn tất",partial:"Một phần",failed:"Lỗi",ready:"Sẵn sàng",reserved:"Chờ xác nhận"};const tone=["connected","done","ready"].includes(value)?"success":["queued","manual","reserved","reauth_required","partial"].includes(value)?"warning":value==="failed"?"danger":"info";return <span className={"status "+tone}><i/>{t[value]||value}</span>}
 export function Empty({icon="analytics",title,description,children}:{icon?:string;title:string;description?:string;children?:ReactNode}){return <div className="empty"><div className="empty-icon"><Icon name={icon} size={27}/></div><h3>{title}</h3>{description&&<p>{description}</p>}{children}</div>}
 export function Avatar({channel}:{channel:Channel}){return <div className={"channel-avatar "+channel.platform}>{channel.avatar_url&&/^https:\/\//.test(channel.avatar_url)?<img src={channel.avatar_url} alt="" loading="lazy"/>:<span>{channel.title.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join("").toUpperCase()}</span>}<PlatformIcon platform={channel.platform} size={15}/></div>}
 export function Meter({name,value,max,unit}:{name:string;value:number;max:number;unit:string}){const ratio=value/max;return <div className="meter"><div><strong>{name}</strong><span>{fmt(value)} / {fmt(max)} {unit}</span></div><div className="track"><div style={{width:Math.max(0,Math.min(100,ratio*100))+"%",background:ratio>.85?"var(--warning)":"var(--accent)"}}/></div><small>{Math.round(ratio*100)}% ngân sách nội bộ</small></div>}
-export function TrendChart({rows,channels,metric}:{rows:Metric[];channels:Channel[];metric:string}){
- const series=chartSeries(rows,channels,metric);
- if(!series.length)return <Empty title="Chưa có dữ liệu theo ngày" description="Đồng bộ kênh hoặc nhập dữ liệu CSV để hiển thị biểu đồ." />;
+export function TrendChart({rows,channels,metric,kind="daily"}:{rows:Metric[];channels:Channel[];metric:string;kind?:"daily"|"snapshot"}){
+ const series=chartSeries(rows,channels,metric,4,kind);
+ if(!series.length)return <Empty title={kind==="daily"?"Chưa có dữ liệu theo ngày":"Chưa có snapshot"} description="Đồng bộ kênh hoặc nhập dữ liệu CSV để hiển thị biểu đồ." />;
  const dates=[...new Set(series.flatMap(s=>[...s.points.keys()]))].sort();
  const ts=dates.map(d=>Date.parse(d+"T00:00:00Z"));
  const start=ts[0],end=ts.at(-1)!;

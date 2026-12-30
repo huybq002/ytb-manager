@@ -51,3 +51,6 @@ Không suy diễn rằng OAuth thành công chỉ vì Secrets đã được cấ
 - Tôn trọng RLS, kiểm tra auth và ownership trước mọi truy cập; giữ OAuth token mã hóa phía server.
 - Giữ ENABLE_R2=false, ENABLE_YOUTUBE_REVENUE=false và LOCAL_MODE=false trên cloud nếu chưa có yêu cầu khác. Không tự bật billing hoặc nâng plan; hard cap nội bộ không bảo đảm hóa đơn tuyệt đối.
 - Không commit node_modules, .next, .open-next, .wrangler, file môi trường hoặc dữ liệu cục bộ. Kiểm tra git diff và git status trước commit.
+
+## Bản nâng cấp Analytics 2.1 (chưa triển khai)
+Xem [ANALYTICS_2_1.md](ANALYTICS_2_1.md). Chủ dự án cho biết YouTube/TikTok Sandbox đã kết nối, Facebook để sau. Xác minh đồng bộ bằng tài khoản thử sau khi được phép triển khai; không coi đây là kết quả smoke test. Migration 002 cần xét duyệt riêng, không chạy lại 001 trên production.

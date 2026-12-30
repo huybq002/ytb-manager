@@ -1,0 +1,39 @@
+import {PGlite} from "@electric-sql/pglite";
+import fs from "node:fs/promises";
+import {fileURLToPath} from "node:url";
+import assert from "node:assert/strict";
+const root=fileURLToPath(new URL("..",import.meta.url)),db=new PGlite();
+await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key);create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint)");
+for(const file of ["001_core.sql","002_analytics.sql"]){
+ const sql=await fs.readFile(root+"/supabase/migrations/"+file,"utf8");
+ // gen_random_uuid is built into Postgres; managed Supabase provides pgcrypto.
+ await db.exec(sql.replace("create extension if not exists pgcrypto;",""));
+ console.log("migration applied:",file);
+}
+const owner="11111111-1111-1111-1111-111111111111",other="22222222-2222-2222-2222-222222222222",channel="33333333-3333-3333-3333-333333333333",foreign="44444444-4444-4444-4444-444444444444",project="55555555-5555-5555-5555-555555555555";
+await db.exec(`insert into auth.users values ('${owner}'),('${other}');insert into projects(id,owner_id,name) values('${project}','${owner}','Project');
+insert into channels(id,owner_id,platform,external_id,title,project_id,status) values ('${channel}','${owner}','youtube','yt','Owned','${project}','connected'),('${foreign}','${other}','youtube','other','Other',null,'connected');
+insert into metrics(channel_id,entity,entity_id,date,metric,value,kind,source,unit)
+select '${channel}','channel','yt','2026-12-01'::date + (i%29), 'metric_'||i,i,'daily','manual.csv','count' from generate_series(1,300)i;
+insert into metrics(channel_id,entity,entity_id,date,metric,value,kind,source,unit)
+select '${channel}','channel','yt','2026-12-01'::date + i,'views',i,'daily','youtube.analytics','count' from generate_series(0,28)i;
+insert into metrics(channel_id,entity,entity_id,date,metric,value,kind,source,unit)
+values ('${foreign}','channel','other','2026-12-04','views',999,'daily','youtube.analytics','count'),('${channel}','channel','yt','2026-12-29','views',0,'snapshot','youtube.data','count');
+insert into contents(channel_id,external_id,title,published_at) select '${channel}',i::text,'Video '||i,'2026-12-15T00:00:00Z' from generate_series(1,300)i;
+insert into contents(channel_id,external_id,title,published_at) values ('${foreign}','x','Foreign video','2026-12-15T00:00:00Z');`);
+const call=async(sql,params)=>(await db.query(sql,params)).rows[0].r;
+const args=[owner,'2026-12-01','2026-12-29','youtube',project,channel];
+const summary=await call("select report_overview($1,$2,$3,'views',$4,$5,$6) r",args);
+assert.equal(summary.series.length,29);assert.equal(summary.snapshots[0].value,0);assert.equal(summary.contentCount,300);assert.ok(summary.series.every(x=>x.channel_id===channel));
+const snap=await call("select report_overview($1,$2,$3,'views',$4,$5,$6,null,'snapshot') r",args);
+assert.equal(snap.series.length,1);assert.equal(snap.series[0].value,0);
+const page0=await call("select report_rows($1,'metrics',$2,$3,$4,$5,$6,0) r",args),page1=await call("select report_rows($1,'metrics',$2,$3,$4,$5,$6,1) r",args);
+assert.equal(page0.items.length,250);assert.equal(page0.hasMore,true);assert.equal(page1.items.length,80);assert.equal(page1.hasMore,false);assert.ok(page0.items.every(x=>x.channel_id===channel));
+const c=await call("select report_rows($1,'contents',$2,$3,$4,$5,$6,1) r",args);assert.equal(c.items.length,50);assert.equal(c.hasMore,false);
+const noAccess=await call("select report_overview($1,$2,$3,'views',$4,$5,$6) r",[owner,'2026-12-01','2026-12-29','youtube',null,foreign]);assert.equal(noAccess.series.length,0);assert.equal(noAccess.contentCount,0);
+await db.exec(`insert into sync_jobs(channel_id,status,cursor) values('${channel}','partial','resume-here');`);
+const resume=await call("select resume_sync($1) r",[channel]);assert.ok(resume);const resumed=(await db.query("select cursor,status from sync_jobs where id=$1",[resume])).rows[0];assert.equal(resumed.cursor,"resume-here");assert.equal(resumed.status,"queued");
+await db.exec("set role authenticated");
+await assert.rejects(db.query("select report_overview($1,$2,$3,'views',$4,$5,$6)",args));await assert.rejects(db.query("select * from research_items"));
+console.log("SQL regression: paging, count, snapshot zero, owner isolation, resume cursor and RPC grants passed");
+await db.close();
