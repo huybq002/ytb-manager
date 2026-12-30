@@ -40,6 +40,8 @@ test("authorize requires PKCE and exact registered redirect; consent escapes unt
  assert.equal((await get({...base,redirect_uri:"http://localhost:8935/callback"})).status,400);
  assert.equal((await get({...base,resource:"https://evil.test/mcp"})).status,400);
  const r=await get(base);assert.equal(r.status,200);
+ // HTML form navigation must preserve its same-origin Origin header.
+ assert.equal(r.headers.get("referrer-policy"),"same-origin");
  assert.match(r.headers.get("set-cookie")!,/mcp_csrf=csrf_[a-f0-9]{64}/);
  assert.match(r.headers.get("content-security-policy")!,/frame-ancestors 'none'/);
  const html=await r.text();assert.ok(html.includes("&lt;script&gt;bad&lt;/script&gt;"));assert.ok(!html.includes("<script>bad</script>"));
@@ -48,6 +50,8 @@ test("cross-site, missing CSRF, and unauthenticated approval cannot issue a code
  const f=t.mock.method(globalThis,"fetch",async(input:string)=>{assert.ok(input.includes("/mcp_oauth_clients"));return Response.json([client]);});
  const p={...await baseParams(),csrf:"csrf",decision:"approve"};
  assert.equal((await authorizePost(env,form("/oauth/authorize",p,{origin:"https://evil.test",cookie:"mcp_csrf=csrf"}))).status,403);
+ assert.equal((await authorizePost(env,form("/oauth/authorize",p,{origin:"null",cookie:"mcp_csrf=csrf"}))).status,403);
+ assert.equal((await authorizePost(env,form("/oauth/authorize",p,{cookie:"mcp_csrf=csrf"}))).status,403);
  assert.equal((await authorizePost(env,form("/oauth/authorize",p,{origin:env.APP_URL}))).status,403);
  assert.equal(f.mock.callCount(),0);
  assert.equal((await authorizePost(env,form("/oauth/authorize",p,{origin:env.APP_URL,cookie:"mcp_csrf=csrf"}))).status,403);
