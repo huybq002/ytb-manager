@@ -33,6 +33,10 @@ Không suy diễn rằng OAuth thành công chỉ vì Secrets đã được cấ
 | CI, tests | `.github/workflows/`, `test/` |
 | Legacy local tools | `app/discover/`, `app/upload/`, `lib/` |
 
+## MCP chỉ đọc (nhánh tính năng)
+
+Nhánh `feat/read-only-analytics-mcp` bổ sung endpoint MCP, khóa riêng và công cụ đọc số liệu cho Codex/Claude Code. Xem [MCP.md](MCP.md); migration 002 chưa được áp dụng và chưa deploy production. Không mở endpoint công khai để kết nối ChatGPT web.
+
 ## Ưu tiên tiếp theo
 
 1. Kiểm thử OAuth thật cho YouTube và TikTok Sandbox; ghi nhận lỗi scope, callback và sync; đối chiếu dữ liệu với tài khoản sở hữu.
