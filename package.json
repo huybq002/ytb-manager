@@ -6,7 +6,12 @@
     "dev": "next dev -H 127.0.0.1",
     "build": "next build",
     "start": "next start -H 127.0.0.1",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "typecheck": "next typegen && tsc --noEmit",
+    "build:cloud": "opennextjs-cloudflare build",
+    "preview:cloud": "opennextjs-cloudflare preview",
+    "deploy:web": "opennextjs-cloudflare deploy",
+    "deploy:sync": "wrangler deploy --config wrangler.sync.jsonc"
   },
   "dependencies": {
     "next": "^16.5.3",
@@ -14,8 +19,10 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "^1.21.2",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
-    "typescript": "^7.1.2"
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
   }
 }

@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "ytb-manager-sync",
+  "main": "workers/sync.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "triggers": {"crons": ["*/15 * * * *"]},
+  "vars": {"ENABLE_YOUTUBE_REVENUE": "false"},
+  "queues": {
+    "producers": [{"binding":"SYNC_QUEUE","queue":"ytb-manager-sync"}],
+    "consumers": [{"queue":"ytb-manager-sync","max_batch_size":1,"max_batch_timeout":10,"max_retries":2,"dead_letter_queue":"ytb-manager-sync-dlq"}]
+  },
+  "observability":{"enabled":true,"head_sampling_rate":0.1}
+}
