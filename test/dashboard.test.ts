@@ -20,3 +20,7 @@ test("latest snapshot excludes daily and dimension rows",()=>{
  assert.equal(latestMetric([row(),row({kind:"snapshot",value:2}),row({kind:"snapshot",date:"2026-12-02",value:7}),row({kind:"snapshot",date:"2026-12-03",dimension:"country",value:99})],"yt","views")?.value,7);
 });
 test("search is case and accent insensitive",()=>assert.equal(searchMatch("luot xem","Lượt xem"),true));
+test("snapshot chart preserves source values without deriving daily deltas",()=>{
+ const series=chartSeries([row({kind:"snapshot",value:100}),row({kind:"snapshot",date:"2026-12-02",value:140}),row({kind:"daily",date:"2026-12-02",value:40})],channels,"views",4,"snapshot");
+ assert.deepEqual([...series[0].points],[["2026-12-01",100],["2026-12-02",140]]);
+});

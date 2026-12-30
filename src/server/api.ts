@@ -4,13 +4,14 @@ import { seal,digest } from "../core/crypto.ts";
 import { authorize,exchange } from "../platforms/connect.ts";
 import { assertOrigin,session,login,logout } from "./auth.ts";
 import { uploadMedia,removeMedia } from "./media.ts";
+import { report,validDate } from "./reports.ts";
+import { research } from "./research.ts";
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"cache-control":"no-store"}});
 const uuid=(s:unknown):s is string=>typeof s==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const selectChannel="id,platform,external_id,title,avatar_url,project_id,scopes,status,next_sync_at,last_synced_at,last_error";
-const selectMetric="channel_id,entity,entity_id,date,metric,value,kind,source,unit,dimension,currency";
 const isPlatform=(v:string):v is Platform=>platforms.includes(v as Platform);
 const manualMetrics=new Set(["views","followers","likes","comments","shares","watch_minutes","avg_watch_seconds","avg_watch_percent","impressions","ctr","estimated_revenue","followers_gained","followers_lost","reach","saves","engaged_views","cpm","rpm","audience_watch_ratio"]);
-function dateOk(x:unknown):x is string{return typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&x<=day();}
+const dateOk=validDate;
 export async function handle(env:Env,r:Request,path:string[]){
  const db=new Db(env);
  try {
@@ -26,6 +27,8 @@ export async function handle(env:Env,r:Request,path:string[]){
   const ownedChannel=async(cid:unknown)=>{if(!uuid(cid))throw new ApiError(400,"Invalid channel ID");const [c]=await db.list<Channel>("channels",{...own,id:eq(cid),select:selectChannel});if(!c)throw new ApiError(404,"Kênh không tồn tại");return c;};
   const ownedProject=async(pid:unknown)=>{if(pid===null||pid===undefined||pid==="")return null;if(!uuid(pid))throw new ApiError(400,"Invalid project");if(!(await db.list("projects",{...own,id:eq(pid),select:"id"})).length)throw new ApiError(404,"Project not found");return pid;};
   if(resource==="auth"&&id==="me"&&method==="GET")return json({user});
+  if(resource==="research")return json(await research(db,owner,r,id,action));
+  if(["overview","metrics","contents"].includes(resource)&&method==="GET")return json(await report(db,owner,resource,new URL(r.url).searchParams));
   if(resource==="oauth"&&isPlatform(id)&&method==="GET"){
    if(action==="start"){
     const state=crypto.randomUUID()+crypto.randomUUID();
@@ -59,34 +62,26 @@ export async function handle(env:Env,r:Request,path:string[]){
    if(method==="POST"&&id==="manual"){
     const b=await r.json();if(!isPlatform(b.platform)||typeof b.external_id!=="string"||!b.external_id.trim()||b.external_id.length>200||typeof b.title!=="string"||!b.title.trim()||b.title.length>200)throw new ApiError(400,"Thông tin kênh chưa hợp lệ");
     // Manual imports never overwrite existing OAuth connections.
-    return json((await db.insert("channels",{owner_id:owner,platform:b.platform,external_id:b.external_id,title:b.title,project_id:await ownedProject(b.project_id),status:"manual"}))[0],201);
+    await db.insert("channels",{owner_id:owner,platform:b.platform,external_id:b.external_id,title:b.title,project_id:await ownedProject(b.project_id),status:"manual"});return json({ok:true},201);
    }
    if(id){const c=await ownedChannel(id);
     if(method==="POST"&&action==="sync"){if(c.status!=="connected")throw new ApiError(409,"Kết nối OAuth trước");return json({job:await db.rpc("enqueue_sync",{p_channel:id})},202);}
-    if(method==="PATCH"){const b=await r.json();return json(await db.patch("channels",{...own,id:eq(id)},{project_id:await ownedProject(b.project_id)}));}
+    if(method==="POST"&&action==="resume"){if(c.status!=="connected")throw new ApiError(409,"Kết nối OAuth trước");const job=await db.rpc("resume_sync",{p_channel:id});if(!job)throw new ApiError(409,"Không có cursor để tiếp tục");return json({job},202);}
+    if(method==="PATCH"){const b=await r.json();await db.patch("channels",{...own,id:eq(id)},{project_id:await ownedProject(b.project_id)});return json({ok:true});}
     if(method==="DELETE"){await db.remove("channels",{...own,id:eq(id)});return json({ok:true});}
    }
   }
-  if(["metrics","contents","jobs"].includes(resource)&&method==="GET"){
-   const q=new URL(r.url).searchParams;
+  if(resource==="jobs"&&method==="GET"){
    const channels=await db.list<{id:string}>("channels",{...own,select:"id",limit:"1000"});
    const ids=channels.map(c=>c.id);if(!ids.length)return json([]);
-   const cid=q.get("channel");if(cid&&!ids.includes(cid))throw new ApiError(404,"Kênh không tồn tại");
-   const filters={channel_id:cid?eq(cid):"in.("+ids.join(",")+")"};
-   const page=Math.max(0,Math.min(1000,Number(q.get("page"))||0)); const limit="250";
-   if(resource==="contents")return json(await db.list("contents",{...filters,select:"id,channel_id,external_id,title,url,thumbnail_url,published_at,duration_seconds,format",order:"published_at.desc.nullslast,id",limit,offset:String(page*250)}));
-   if(resource==="jobs")return json(await db.list("sync_jobs",{...filters,select:"id,channel_id,status,attempts,created_at,finished_at,error",order:"created_at.desc",limit:"100"}));
-   const from=q.get("from")||new Date(Date.now()-30*86400000).toISOString().slice(0,10);if(!dateOk(from))throw new ApiError(400,"Invalid date");
-   const entity=q.get("entity")||"channel";if(!["channel","content"].includes(entity))throw new ApiError(400,"Invalid entity");
-   const eid=q.get("external_id");
-   return json(await db.list("metrics",{...filters,select:selectMetric,entity:eq(entity),date:"gte."+from,...(eid?{entity_id:eq(eid)}:{}),order:"date.desc,channel_id,entity_id,metric,source,dimension",limit,offset:String(page*250)}));
+   return json(await db.list("sync_jobs",{channel_id:"in.("+ids.join(",")+")",select:"id,channel_id,status,attempts,pages_completed,failure_count,cursor,created_at,finished_at,error",order:"created_at.desc",limit:"100"}).then(rows=>rows.map(({cursor,...job}:any)=>({...job,can_resume:!!cursor&&["partial","failed"].includes(job.status)}))));
   }
   if(resource==="imports"&&method==="POST"){
    const b=await r.json();const c=await ownedChannel(b.channel_id);
    if(!Array.isArray(b.rows)||b.rows.length<1||b.rows.length>500)throw new ApiError(400,"Mỗi lần nhập 1–500 dòng");
    const usage=await db.rpc<{database_bytes:number}>("resource_usage");if(usage.database_bytes>425000000)throw new ApiError(429,"Database budget reached");
    const rows=b.rows.map((row:any)=>{
-    if(!dateOk(row.date)||Date.parse(row.date)<Date.now()-366*86400000||!manualMetrics.has(row.metric)||typeof row.value!=="number"||!Number.isFinite(row.value)||row.value<0)throw new ApiError(400,"Dữ liệu CSV không hợp lệ");
+    if(!row||typeof row!=="object"||!dateOk(row.date)||Date.parse(row.date)<Date.now()-366*86400000||!manualMetrics.has(row.metric)||typeof row.value!=="number"||!Number.isFinite(row.value)||row.value<0)throw new ApiError(400,"Dữ liệu CSV không hợp lệ");
     if(row.entity==="content"&&(typeof row.entity_id!=="string"||!row.entity_id||row.entity_id.length>200))throw new ApiError(400,"Thiếu external video ID");
     return {channel_id:c.id,entity:row.entity==="content"?"content":"channel",entity_id:row.entity==="content"?row.entity_id:c.external_id,date:row.date,metric:row.metric,value:row.value,kind:row.kind==="snapshot"?"snapshot":"daily",source:"manual.csv",unit:String(row.unit||"count").slice(0,40),dimension:String(row.dimension||"").slice(0,150),currency:String(row.currency||"").slice(0,8)};
    });

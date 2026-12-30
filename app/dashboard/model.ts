@@ -2,7 +2,7 @@ export type Channel={id:string;title:string;platform:string;external_id:string;p
 export type Project={id:string;name:string};
 export type Metric={channel_id:string;entity:string;entity_id:string;date:string;metric:string;value:number;kind:string;source:string;unit:string;dimension:string;currency:string};
 export type Content={id:string;channel_id:string;external_id:string;title:string;url?:string;thumbnail_url?:string;published_at?:string;duration_seconds?:number};
-export type Job={id:string;channel_id:string;status:string;error?:string;created_at:string};
+export type Job={id:string;channel_id:string;status:string;error?:string;created_at:string;pages_completed?:number;failure_count?:number;can_resume?:boolean};
 export type Asset={id:string;name:string;provider:string;size_bytes:number;status:string;mime_type:string};
 export type Cost={id:string;date:string;amount:number;currency:string;note?:string;project_id?:string;channel_id?:string};
 export type Usage={database_bytes:number;media:Record<string,number>;operations:Record<string,number>;r2_enabled:boolean};
@@ -13,12 +13,12 @@ export const date=(s?:string)=>s?new Date(s).toLocaleString("vi-VN",{day:"2-digi
 export const safeURL=(s?:string)=>{try{const u=new URL(s||"");return u.protocol==="https:"?u.href:undefined;}catch{return undefined;}};
 export const searchMatch=(q:string,...fields:(string|undefined)[])=>fields.join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().includes(q.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase());
 export const hasAlert=(c:Channel)=>c.status!=="connected"||!!c.last_error||!c.last_synced_at||Date.now()-Date.parse(c.last_synced_at)>2*86400000;
-export const latestMetric=(rows:Metric[],channelId:string,metric:string)=>rows.filter(r=>r.channel_id===channelId&&r.metric===metric&&r.kind==="snapshot"&&r.entity==="channel"&&!r.dimension).sort((a,b)=>b.date.localeCompare(a.date))[0];
+export const latestMetric=(rows:Metric[],channelId:string,metric:string)=>rows.filter(r=>r.channel_id===channelId&&r.metric===metric&&r.kind==="snapshot"&&r.entity==="channel"&&!r.dimension).sort((a,b)=>b.date.localeCompare(a.date)||a.source.localeCompare(b.source))[0];
 /** One series per actual channel and source. Never sum across sources or platforms. */
-export function chartSeries(rows:Metric[],channels:Channel[],metric:string,limit=4){
+export function chartSeries(rows:Metric[],channels:Channel[],metric:string,limit=4,kind:"daily"|"snapshot"="daily"){
  const grouped=new Map<string,{key:string,name:string,source:string,platform:string,unit:string,currency:string,points:Map<string,number>}>();
  for(const row of rows){
-  if(row.kind!=="daily"||row.entity!=="channel"||row.metric!==metric||row.dimension||!Number.isFinite(row.value))continue;
+  if(row.kind!==kind||row.entity!=="channel"||row.metric!==metric||row.dimension||!Number.isFinite(row.value))continue;
   const c=channels.find(x=>x.id===row.channel_id);if(!c)continue;
   const key=[c.id,row.source,row.unit,row.currency].join(":");
   let s=grouped.get(key);if(!s){s={key,name:c.title,source:row.source,platform:c.platform,unit:row.unit,currency:row.currency,points:new Map()};grouped.set(key,s);}

@@ -49,3 +49,6 @@ Thiết lập YouTube Data API v3 và Google OAuth redirect `http://localhost:30
 ## Chi phí
 
 Không cài dịch vụ AI trả phí, Redis, máy chủ VPS, domain mua hoặc gói trả phí. Không tự bật R2, không tự nâng cấp subscription. Ngân sách nội bộ chỉ đếm hoạt động từ ứng dụng này, không bảo đảm hóa đơn = 0 nếu dịch vụ bên ngoài, người quản trị hoặc hệ thống khác tiêu thụ quota. Xem dashboard hóa đơn từng provider thường xuyên.
+
+## Analytics 2.1 (nhánh tính năng)
+Xem [docs/ANALYTICS_2_1.md](docs/ANALYTICS_2_1.md) về migration 002, bộ lọc báo cáo và CSV, trạng thái đồng bộ partial/resume, danh sách nghiên cứu đối thủ thủ công, trang chính sách bản nháp và smoke test OAuth. Không deploy web/worker chỉ một phần; migration cần được xét duyệt và chạy trước.

@@ -15,7 +15,14 @@ export function authorize(env:Env,p:Platform,state:string) {
  if(p==="tiktok") return "https://www.tiktok.com/v2/auth/authorize/?"+new URLSearchParams({client_key:required(env,"TIKTOK_CLIENT_KEY"),scope:scopes[p].join(","),response_type:"code",redirect_uri:cb(env,p),state});
  return "https://www.facebook.com/"+(env.META_GRAPH_VERSION||"v25.0")+"/dialog/oauth?"+new URLSearchParams({client_id:required(env,"META_APP_ID"),redirect_uri:cb(env,p),scope:scopes[p].join(","),response_type:"code",state});
 }
-async function postForm(url:string,fields:Record<string,string>) { return jsonFetch<Raw>(url,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams(fields)}); }
+async function postForm(url:string,fields:Record<string,string>) {
+ const response=await fetch(url,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams(fields),cache:"no-store",signal:AbortSignal.timeout(20000)});
+ const data=await response.json().catch(()=>({})) as Raw;
+ const code=typeof data.error==="string"?data.error:data.error?.code;
+ if(["invalid_grant","invalid_token","invalid_refresh_token","access_token_invalid","refresh_token_invalid"].includes(code))throw new ApiError(401,"Cần cấp lại quyền OAuth");
+ if(!response.ok||code&&code!=="ok")throw new ApiError(response.ok?403:response.status,"Provider OAuth returned "+response.status);
+ return data;
+}
 function parseTokens(d:Raw,previous?:Tokens):Tokens { if(!d.access_token) throw new ApiError(403,"Provider did not grant access"); return {access:d.access_token,refresh:d.refresh_token||previous?.refresh,expiresAt:expiry(d.expires_in)}; }
 const bearer=(access:string)=>({authorization:"Bearer "+access});
 export async function exchange(env:Env,p:Platform,code:string):Promise<Connected[]> {
