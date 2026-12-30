@@ -1,5 +1,5 @@
 import { required, type Env } from "../core/types.ts";
-import { ApiError, Db, eq } from "../core/db.ts";
+import { ApiError, Db, eq, adminHeaders } from "../core/db.ts";
 import { reserve, STORAGE_LIMITS } from "../core/quota.ts";
 import { digest } from "../core/crypto.ts";
 type Provider=keyof typeof STORAGE_LIMITS;
@@ -45,8 +45,7 @@ export async function uploadMedia(env:Env,db:Db,owner:string,form:FormData){
    if(!res.ok)throw new ApiError(502,"ImageKit upload failed");
    const data=await res.json() as {fileId:string;url:string};provider_id=data.fileId;url=data.url;
   }else{
-   const secret=required(env,"SUPABASE_SERVICE_ROLE_KEY");
-   const res=await fetch(required(env,"SUPABASE_URL")+"/storage/v1/object/media/"+key,{method:"POST",headers:{authorization:"Bearer "+secret,apikey:secret,"content-type":file.type||"application/octet-stream","x-upsert":"false"},body:file});
+   const res=await fetch(required(env,"SUPABASE_URL")+"/storage/v1/object/media/"+key,{method:"POST",headers:{...adminHeaders(env),"content-type":file.type||"application/octet-stream","x-upsert":"false"},body:file});
    if(!res.ok)throw new ApiError(502,"Supabase Storage upload failed");
   }
   await db.patch("media_assets",{id:eq(asset)},{status:"ready",provider_id,url});return {id:asset};
@@ -63,7 +62,7 @@ export async function removeMedia(env:Env,db:Db,owner:string,id:string){
  let res:Response;
  if(asset.provider==="r2"){await reserve(db,"r2_write");res=await r2(env,"DELETE",asset.object_key);}
  else if(asset.provider==="imagekit"){if(!asset.provider_id)throw new ApiError(409,"Missing provider ID");res=await fetch("https://api.imagekit.io/v1/files/"+encodeURIComponent(asset.provider_id),{method:"DELETE",headers:{authorization:imageAuth(env)}});}
- else{const secret=required(env,"SUPABASE_SERVICE_ROLE_KEY");res=await fetch(required(env,"SUPABASE_URL")+"/storage/v1/object/media/"+asset.object_key,{method:"DELETE",headers:{authorization:"Bearer "+secret,apikey:secret}});}
+ else{res=await fetch(required(env,"SUPABASE_URL")+"/storage/v1/object/media/"+asset.object_key,{method:"DELETE",headers:adminHeaders(env)});}
  if(!res.ok&&res.status!==404)throw new ApiError(502,"Không xóa được file từ dịch vụ lưu trữ");
  await db.remove("media_assets",{id:eq(id),owner_id:eq(owner)});
 }

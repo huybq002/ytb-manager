@@ -2,7 +2,7 @@ import { ApiError } from "../core/db.ts";
 import { required, type Env } from "../core/types.ts";
 const cookie=(r:Request,name:string)=>r.headers.get("cookie")?.split(";").map(s=>s.trim()).find(s=>s.startsWith(name+"="))?.slice(name.length+1);
 type AuthResult={access_token:string;refresh_token:string;expires_in:number;user:{id:string;email?:string}};
-function authHeaders(env:Env){return {apikey:required(env,"SUPABASE_ANON_KEY"),"content-type":"application/json"};}
+function authHeaders(env:Env){return {apikey:env.SUPABASE_PUBLISHABLE_KEY||required(env,"SUPABASE_ANON_KEY"),"content-type":"application/json"};}
 export async function session(env:Env,request:Request){
  const token=cookie(request,"ytb_session");if(!token)throw new ApiError(401,"Vui lòng đăng nhập");
  const res=await fetch(required(env,"SUPABASE_URL")+"/auth/v1/user",{headers:{...authHeaders(env),authorization:"Bearer "+token},cache:"no-store"});

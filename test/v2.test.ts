@@ -61,3 +61,21 @@ test("ImageKit rejects video to avoid video processing quota",async(t)=>{
  await assert.rejects(uploadMedia(env,new Db(env),"owner",form),(e:unknown)=>e instanceof ApiError&&e.status===400);
  assert.equal(f.mock.callCount(),0);
 });
+test("new Supabase key uses apikey, not JWT bearer, preserving legacy compatibility",async(t)=>{
+ const seen:Headers[]=[];
+ t.mock.method(globalThis,"fetch",async(_input:string,init:RequestInit)=>{seen.push(new Headers(init.headers));return Response.json([]);});
+ await new Db({...env,SUPABASE_SECRET_KEY:"sb_secret_test_only"}).list("projects",{select:"id"});
+ await new Db(env).list("projects",{select:"id"});
+ assert.equal(seen[0].get("apikey"),"sb_secret_test_only");
+ assert.equal(seen[0].get("authorization"),null);
+ assert.equal(seen[1].get("authorization"),"Bearer server-only");
+});
+test("new publishable key used with user JWT for auth",async(t)=>{
+ const seen:Headers[]=[];
+ t.mock.method(globalThis,"fetch",async(input:string,init:RequestInit)=>{seen.push(new Headers(init.headers));return Response.json(input.includes("/auth/v1/user")?{id:"owner"}:[]);});
+ const res=await handle({...env,SUPABASE_PUBLISHABLE_KEY:"sb_publishable_test_only",SUPABASE_SECRET_KEY:"sb_secret_test_only"},new Request(env.APP_URL+"/api/v2/channels",{headers:{cookie:"ytb_session=user-jwt"}}),["channels"]);
+ assert.equal(res.status,200);
+ assert.equal(seen[0].get("apikey"),"sb_publishable_test_only");
+ assert.equal(seen[0].get("authorization"),"Bearer user-jwt");
+ assert.equal(seen[1].get("authorization"),null);
+});

@@ -14,7 +14,7 @@ Tài liệu: https://supabase.com/pricing · https://developers.cloudflare.com/w
 
 1. Tạo project Free mới và chạy toàn bộ `supabase/migrations/001_core.sql` qua SQL Editor **một lần**. Không chạy đè lên database đang có dữ liệu.
 2. Tắt public user signup, tạo user email/password trong Authentication → Users. Nếu cần thêm thành viên, tạo riêng mỗi user; dữ liệu được tách theo chủ tài khoản.
-3. Lấy project URL, anon/publishable key (phải tương thích Auth REST) và service_role JWT legacy key để backend gọi PostgREST bằng Authorization Bearer. Không đưa service_role vào frontend.
+3. Lấy project URL, publishable key và secret key mới. Có thể dùng anon/service_role JWT cũ nếu cần; không đưa secret key vào frontend.
 4. Sinh khóa AES `openssl rand -base64 32`, lưu ở secret storage. Sao lưu an toàn; mất key đồng nghĩa phải kết nối lại OAuth. Không thay key khi chưa có migration token.
 5. Private bucket `media` được migration tạo. Không bật public policy. Kiểm tra quyền truy cập và SQL migration trước khi có dữ liệu thật.
 
@@ -33,7 +33,7 @@ npm run deploy:sync
 Các lệnh trên chỉ chạy khi đã kiểm tra tài khoản Free và đồng ý triển khai. Có thể triển khai web trước, rồi set secret trước khi cấp URL dashboard cho người dùng. Không chạy lệnh tạo R2 mặc định.
 
 Cấu hình **secrets trên cả hai worker** (config web mặc định và worker sync):
-- SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, TOKEN_ENCRYPTION_KEY
+- SUPABASE_URL, SUPABASE_SECRET_KEY, TOKEN_ENCRYPTION_KEY
 - GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
 - TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET
 - META_APP_ID, META_APP_SECRET
@@ -41,11 +41,11 @@ Cấu hình **secrets trên cả hai worker** (config web mặc định và work
 - META_GRAPH_VERSION = version được app Meta hỗ trợ (mặc định v25.0; kiểm tra trước khi dùng)
 - ENABLE_YOUTUBE_REVENUE = false mặc định; sửa vars trong cả hai file wrangler nếu đã xin quyền và muốn bật.
 
-Riêng web: SUPABASE_ANON_KEY, IMAGEKIT_PRIVATE_KEY (khi dùng), tùy chọn R2 keys. Đừng dùng NEXT_PUBLIC cho bất kỳ khóa bí mật nào.
+Riêng web: SUPABASE_PUBLISHABLE_KEY, IMAGEKIT_PRIVATE_KEY (khi dùng), tùy chọn R2 keys. Đừng dùng NEXT_PUBLIC cho bất kỳ khóa bí mật nào.
 Ví dụ:
 ```sh
-npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config wrangler.sync.jsonc
+npx wrangler secret put SUPABASE_SECRET_KEY
+npx wrangler secret put SUPABASE_SECRET_KEY --config wrangler.sync.jsonc
 ```
 
 Sau khi cấu hình worker sync, Cron chạy mỗi 15 phút, tạo tối đa 15 job đến hạn, claim trong database và xử lý qua queue. Các job hoàn tất được đồng bộ lại sau 24h; có thể yêu cầu thêm từ UI. Mỗi chu kỳ tối đa 5 trang (giới hạn chủ động để tiết kiệm quota); chưa phải backfill toàn bộ video cũ.

@@ -1,11 +1,15 @@
 import { required, type Env } from "./types.ts";
 export class ApiError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status=status; } }
+// New Supabase secret API keys are not JWTs. Keep legacy JWT support during migration.
+export function adminHeaders(env:Env):Record<string,string>{
+ const key=env.SUPABASE_SECRET_KEY||required(env,"SUPABASE_SERVICE_ROLE_KEY");
+ return key.startsWith("sb_secret_")?{apikey:key}:{apikey:key,authorization:"Bearer "+key};
+}
 export class Db {
   private env: Env; constructor(env: Env) { this.env=env; }
   async call<T>(path: string, options: RequestInit = {}): Promise<T> {
-    const key = required(this.env,"SUPABASE_SERVICE_ROLE_KEY");
     const res = await fetch(required(this.env,"SUPABASE_URL").replace(/\/$/,"") + "/rest/v1/" + path, {
-      ...options, headers: { apikey:key, authorization:"Bearer "+key, "content-type":"application/json", ...options.headers }, cache:"no-store",
+      ...options, headers: { ...adminHeaders(this.env), "content-type":"application/json", ...options.headers }, cache:"no-store",
     });
     if (!res.ok) { console.error("Database request failed", res.status, path.split("?")[0]); throw new ApiError(res.status === 409 ? 409 : 502, "Database request failed ("+res.status+")"); }
     const raw = await res.text(); return raw ? JSON.parse(raw) as T : undefined as T;
