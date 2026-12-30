@@ -125,41 +125,64 @@ async function authorizationRequest(env:Env,db:Db,p:URLSearchParams){
  return {client,params};
 }
 const esc=(s:unknown)=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
-function consentPage(env:Env,client:Client,params:AuthParams,user:{email?:string}|null,notice=""){
- const csrf=random("csrf_"),secure=issuer(env).startsWith("https:")?"; Secure":"";
+// One cookie per OAuth request: parallel tabs cannot overwrite another flow.
+async function csrfCookieName(env:Env,params:AuthParams){
+ return (issuer(env).startsWith("https:")?"__Host-":"")+"mcp_csrf_"+(await digest(JSON.stringify(fields.map(k=>params[k])))).slice(0,32);
+}
+function csrfCookie(env:Env,name:string,value:string,age:number){
+ return name+"="+value+"; Max-Age="+age+"; Path=/; HttpOnly; SameSite=Lax"+(issuer(env).startsWith("https:")?"; Secure":"");
+}
+function sameOriginNavigation(env:Env,r:Request){
+ const origin=r.headers.get("origin"),site=r.headers.get("sec-fetch-site");
+ // A browser may serialize an opaque/referrer-suppressed origin as null.
+ // Only accept that case with browser-controlled same-origin Fetch Metadata
+ // AND the independent, flow-bound CSRF cookie (checked below).
+ return (origin===issuer(env)&&(!site||site==="same-origin"))||(origin==="null"&&site==="same-origin");
+}
+function originFailure(){
+ return new Response('<!doctype html><html lang="vi"><meta charset="utf-8"><title>YTB Manager · OAuth</title><h1>Không thể xác minh yêu cầu cấp quyền</h1><p>Trình duyệt không xác nhận nguồn yêu cầu (OAUTH_ORIGIN). Hãy mở lại kết nối từ ChatGPT hoặc ứng dụng AI và thử lại.</p></html>',{status:403,headers:{...noStore,"content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'none'; frame-ancestors 'none'; base-uri 'none'","x-frame-options":"DENY"}});
+}
+async function consentPage(env:Env,client:Client,params:AuthParams,user:{email?:string}|null,notice="",status=200){
+ const csrf=random("csrf_"),cookieName=await csrfCookieName(env,params);
  const hidden=Object.entries(params).map(([k,v])=>'<input type="hidden" name="'+esc(k)+'" value="'+esc(v)+'">').join("")+'<input type="hidden" name="csrf" value="'+csrf+'">';
  const body='<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YTB Manager · OAuth</title><style>body{background:#f4f5fa;color:#22263b;font:15px system-ui;margin:0;display:grid;min-height:100vh;place-items:center}main{margin:20px;max-width:500px;background:white;border:1px solid #e6e8ef;border-radius:18px;padding:28px;box-shadow:0 8px 36px #22263b12}h1{font-size:24px;margin:10px 0}p,li{line-height:1.5}label{display:block;font-size:13px;margin:12px 0 5px}input:not([type=hidden]){box-sizing:border-box;width:100%;padding:12px;border:1px solid #c7cbd8;border-radius:8px}button{margin:8px 8px 0 0;padding:12px 18px;border:0;border-radius:9px;font:inherit;background:#584bd6;color:white;cursor:pointer}button.secondary{background:#ececf4;color:#22263b}.muted{font-size:13px;color:#656b80}.notice{color:#af2346}code{overflow-wrap:anywhere}</style></head><body><main><strong style="color:#6255df">YTB Manager</strong><h1>Kết nối AI · OAuth</h1><p>Ứng dụng yêu cầu quyền: <strong>'+esc(client.label)+'</strong> (tên do client tự khai báo)</p><p class="muted">Địa chỉ nhận mã: <code>'+esc(params.redirect_uri)+'</code></p><ul><li>Đọc dự án, kênh, video, chỉ số đã đồng bộ và thông tin danh sách nghiên cứu (không gồm ghi chú riêng tư).</li><li>Không chỉnh sửa, đăng video hoặc xem OAuth token của nền tảng.</li></ul><p class="muted">Dữ liệu có thể được gửi tới nhà cung cấp AI. Chỉ cấp quyền cho client bạn tin tưởng. Grant tối đa 30 ngày, có thể thu hồi trong Cài đặt.</p>'+(notice?'<p role="alert" class="notice">'+esc(notice)+'</p>':'')+'<form method="post" action="/oauth/authorize">'+hidden+(user?'<p>Đang đăng nhập: <strong>'+esc(user.email||"tài khoản YTB Manager")+'</strong></p><button name="decision" value="approve">Cấp quyền chỉ đọc</button><button class="secondary" name="decision" value="deny">Từ chối</button>':'<label for="email">Email YTB Manager</label><input required id="email" name="email" type="email" autocomplete="username"><label for="password">Mật khẩu</label><input required id="password" name="password" type="password" autocomplete="current-password"><button name="decision" value="login">Đăng nhập để tiếp tục</button><button class="secondary" name="decision" value="deny" formnovalidate>Từ chối</button>')+'</form></main></body></html>';
  // A navigation-mode POST from no-referrer sends Origin: null in browsers.
  // Keep same-origin form submissions working without leaking referrers cross-origin.
- return new Response(body,{headers:{...noStore,"referrer-policy":"same-origin","content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'","x-frame-options":"DENY","set-cookie":"mcp_csrf="+csrf+"; Max-Age=300; Path=/oauth/authorize; HttpOnly; SameSite=Lax"+secure}});
+ // form-action also governs browser redirects after the POST. The only
+ // additional source is the validated, exact registered callback URL.
+ return new Response(body,{status,headers:{...noStore,"referrer-policy":"same-origin","content-type":"text/html; charset=utf-8","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "+params.redirect_uri+"; frame-ancestors 'none'; base-uri 'none'","x-frame-options":"DENY","set-cookie":csrfCookie(env,cookieName,csrf,900)}});
 }
 const getCookie=(r:Request,name:string)=>r.headers.get("cookie")?.split(";").map(s=>s.trim()).find(s=>s.startsWith(name+"="))?.slice(name.length+1);
 async function getUser(env:Env,r:Request){try{return await session(env,r);}catch(e){if(e instanceof ApiError&&e.status===401)return null;throw e;}}
-function callback(env:Env,p:AuthParams,values:Record<string,string>){
+async function callback(env:Env,p:AuthParams,values:Record<string,string>){
  const url=new URL(p.redirect_uri);for(const [k,v] of Object.entries(values))url.searchParams.set(k,v);
  if(p.state)url.searchParams.set("state",p.state);url.searchParams.set("iss",issuer(env));
- return new Response(null,{status:303,headers:{...noStore,location:url.href,"set-cookie":"mcp_csrf=; Max-Age=0; Path=/oauth/authorize; HttpOnly; SameSite=Lax"+(issuer(env).startsWith("https:")?"; Secure":"")}});
+ return new Response(null,{status:303,headers:{...noStore,location:url.href,"set-cookie":csrfCookie(env,await csrfCookieName(env,p),"",0)}});
 }
 export async function authorizeGet(env:Env,r:Request){
  try{const {client,params}=await authorizationRequest(env,new Db(env),new URL(r.url).searchParams);return consentPage(env,client,params,await getUser(env,r));}catch(e){return oauthError(e);}
 }
 export async function authorizePost(env:Env,r:Request){
  try{
-  if(r.headers.get("origin")!==issuer(env))return fail("invalid_request",403);
-  const p=await form(r),cookie=getCookie(r,"mcp_csrf"),csrf=p.get("csrf");
-  if(!cookie||!csrf||!safeEq(cookie,csrf))return fail("invalid_request",403);
-  const db=new Db(env),{client,params}=await authorizationRequest(env,db,p),decision=p.get("decision");
+  if(!sameOriginNavigation(env,r))return originFailure();
+  const p=await form(r),db=new Db(env),{client,params}=await authorizationRequest(env,db,p),decision=p.get("decision");
+  const cookie=getCookie(r,await csrfCookieName(env,params)),csrf=p.get("csrf");
+  if(!cookie||!csrf||!/^csrf_[a-f0-9]{64}$/.test(csrf)||!safeEq(cookie,csrf)){
+   return consentPage(env,client,params,await getUser(env,r),"Phiên xác nhận đã hết hạn hoặc thay đổi (OAUTH_CSRF). Vui lòng xác nhận lại; chưa có quyền nào được cấp.",403);
+  }
   if(decision==="deny")return callback(env,params,{error:"access_denied"});
   if(decision==="login"){
    const email=p.get("email"),password=p.get("password");if(!bounded(email,254)||!bounded(password,200))return fail("invalid_request");
    try{
     const res=await login(env,new Request(issuer(env)+"/api/v2/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email,password})}));
-    const headers=new Headers({...noStore,location:issuer(env)+"/oauth/authorize?"+new URLSearchParams(params)});
+    const headers=new Headers({...noStore,"referrer-policy":"same-origin",location:issuer(env)+"/oauth/authorize?"+new URLSearchParams(params)});
     for(const c of res.headers.getSetCookie())headers.append("set-cookie",c);
     return new Response(null,{status:303,headers});
    }catch(e){if(e instanceof ApiError&&e.status===401)return consentPage(env,client,params,null,"Đăng nhập thất bại. Thử lại.");throw e;}
   }
-  const user=await getUser(env,r);if(!user||decision!=="approve")return fail("access_denied",403);
+  const user=await getUser(env,r);
+  if(decision!=="approve")return fail("invalid_request",400);
+  if(!user)return consentPage(env,client,params,null,"Phiên đăng nhập đã hết hạn (OAUTH_SESSION). Vui lòng đăng nhập lại.",403);
   const code=random("ytbc_");
   const ok=await db.rpc<boolean>("issue_mcp_oauth_code",{p_owner:user.id,p_client:client.id,p_hash:await digest(code),p_redirect:params.redirect_uri,p_challenge:params.code_challenge,p_resource:params.resource});
   return callback(env,params,ok?{code}:{error:"temporarily_unavailable"});
