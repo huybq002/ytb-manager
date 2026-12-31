@@ -16,6 +16,14 @@ export function previewData(){
   add(c,"views",snapshot,"snapshot",0,"preview.snapshot");add(c,"followers",[48200,36100,18400,12500][i],"snapshot",0,"preview.snapshot");
   for(let d=0;d<90;d++){const x=89-d;const value=Math.max(1000,Math.round((4000+(i===0?7500:0)+x*(i===3?40:85)+Math.sin(x*.69+i*1.8)*1900+Math.cos(x*1.37+i)*800)/(1+i*.35)));add(c,"views",value,"daily",d,sources[i]);if(i===0){add(c,"watch_minutes",Math.round(value*3.6),"daily",d,sources[i],"minutes");add(c,"estimated_revenue",Math.round(value*.0016*100)/100,"daily",d,sources[i],"currency","USD");}}
  });
+ // Demonstration-only window values; never mixed with live accounts.
+ const demoWindow=ago(1).slice(0,10),demoStart=ago(30).slice(0,10);
+ for(const [metric,dimension,value,unit] of [
+  ["views","deviceType:MOBILE",850,"count"],["views","deviceType:TV",720,"count"],["views","deviceType:DESKTOP",450,"count"],
+  ["views","insightTrafficSourceType:RELATED_VIDEO",1200,"count"],["views","insightTrafficSourceType:YT_SEARCH",650,"count"],["views","insightTrafficSourceType:EXT_URL",170,"count"],
+  ["views","country:VN",1750,"count"],["views","country:US",270,"count"],
+  ["viewer_percent","ageGroup:age25-34|gender:female",34,"percent"],["viewer_percent","ageGroup:age25-34|gender:male",41,"percent"],["viewer_percent","ageGroup:age35-44|gender:male",25,"percent"],
+ ] as const)metrics.push({channel_id:channels[0].id,entity:"channel",entity_id:channels[0].external_id,date:demoWindow,metric,value,kind:"window",source:"youtube.analytics",unit,dimension:dimension+"|window_start:"+demoStart,currency:""});
  const contents:Content[]=[
   {id:"v1",channel_id:"c1",external_id:"DEMO-001",title:"Bí ẩn căn nhà bên bờ sông",published_at:ago(1),duration_seconds:720},
   {id:"v2",channel_id:"c2",external_id:"DEMO-002",title:"Thử nghiệm chuyển động nhân vật",published_at:ago(2),duration_seconds:45},
