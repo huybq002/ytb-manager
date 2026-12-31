@@ -36,7 +36,7 @@ test("P2 strategy requires matching traffic window and only uses actual daily re
  const suggestions=strategySuggestions(quality,[r,other],[]);
  assert.ok(!suggestions.some(x=>x.title.includes("SEO tìm kiếm")));
  const matched=strategySuggestions(quality,[r,{...other,dimension:other.dimension.replace("12-02","12-01")},{...base,metric:"avg_watch_percent",unit:"percent",value:12}],["Placeholder #{num}"]);
- assert.ok(matched.some(x=>x.detail.includes("RELATED_VIDEO 25, YT_SEARCH 1")));assert.ok(matched.some(x=>x.detail.includes("12%")));assert.ok(matched.some(x=>x.detail.includes("1/1")));
+ assert.ok(matched.some(x=>x.detail.includes("Video đề xuất 25, Tìm kiếm YouTube 1")));assert.ok(matched.some(x=>x.detail.includes("12%")));assert.ok(matched.some(x=>x.detail.includes("1/1")));
 });
 test("all new reads reject foreign owner before accessing metrics/catalog",async t=>{
  t.mock.method(globalThis,"fetch",async(url:string)=>{const u=new URL(url);assert.ok(u.pathname.endsWith("/channels"));assert.equal(u.searchParams.get("owner_id"),"eq."+owner);return Response.json([]);});
@@ -64,3 +64,5 @@ test("new reads cannot be invoked via workspace write endpoints or oversized rep
 });
 
 test("series gap is a bounded metadata hypothesis",()=>{assert.deepEqual(seriesGaps(["The-Gioi_part_001","The-Gioi_part_002","The-Gioi_part_004"]),["the gioi: 3"]);assert.deepEqual(seriesGaps(["X part_1","X part_999"]),[]);});
+
+test("YouTube public video counts are distinct from stored catalog; no destructive reconciliation",()=>{const q={...quality,channel:{...quality.channel,platform:"youtube"},counts:[{...quality.counts[0],source:"youtube.data"}]};const w=qualityWarnings(q).find(x=>x.title==="Khác phạm vi số video");assert.equal(w?.priority,"normal");assert.match(w!.detail,/chỉ đếm video công khai/);assert.ok(!w!.detail.includes("youtube.data"));});

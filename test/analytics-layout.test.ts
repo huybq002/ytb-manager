@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {breakdowns,dimensionName,metricValue,sourceName} from "../app/dashboard/analytics-model.ts";
+import {breakdowns,dimensionName,metricValue,sourceName,windowOutsideRange,dimensionGroupName,entityName,jobName} from "../app/dashboard/analytics-model.ts";
 import type {Metric} from "../app/dashboard/model.ts";
 const row=(p:Partial<Metric>={}):Metric=>({channel_id:"a",entity:"channel",entity_id:"a",date:"2026-12-30",metric:"views",kind:"window",source:"youtube.analytics",unit:"count",currency:"",value:0,dimension:"deviceType:MOBILE|window_start:2026-12-01",...p});
 test("window cards choose only the latest exact window per family and preserve observed zero",()=>{
@@ -19,3 +19,5 @@ test("friendly display labels preserve units without count clutter",()=>{
  assert.equal(sourceName("youtube.data"),"YouTube · Tổng tích lũy");
  assert.equal(dimensionName("ageGroup:age25-34|gender:female|window_start:2026-12-01"),"Độ tuổi: 25-34 · Giới tính: Nữ");
 });
+
+test("report periods are disclosed when earlier than requested filter",()=>{assert.equal(windowOutsideRange("2026-12-01","2026-12-30",{from:"2026-12-25",to:"2026-12-31"}),true);assert.equal(windowOutsideRange("2026-12-25","2026-12-30",{from:"2026-12-25",to:"2026-12-31"}),false);assert.equal(entityName("content"),"Video");assert.equal(dimensionGroupName("deviceType"),"Thiết bị");assert.equal(jobName("done"),"Hoàn tất");});

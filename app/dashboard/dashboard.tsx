@@ -94,7 +94,7 @@ export default function Dashboard({demo=false}:{demo?:boolean}){
  const filteredVideos=demo?videos.filter(v=>searchMatch(query,v.title,v.external_id,channels.find(c=>c.id===v.channel_id)?.title)):videos;
  const filteredMetrics=!rangeValid?[]:demo?rows.filter(m=>(metricFilter==="all"||m.metric===metricFilter)&&(kindFilter==="all"||m.kind===kindFilter)&&(sourceFilter==="all"||m.source===sourceFilter)&&searchMatch(query,m.metric,label[m.metric],m.source,channels.find(c=>c.id===m.channel_id)?.title)):rows;
  const scoped=["overview","channels","content","analytics","revenue","assistant","insights","jobs"].includes(page);
- const dated=["overview","channels","content","analytics","revenue","assistant"].includes(page)&&!(page==="analytics"&&analyticsTab==="reach")&&!(page==="assistant"&&assistantTab==="studio");
+ const dated=["overview","content","analytics","revenue","assistant"].includes(page)&&!(page==="analytics"&&analyticsTab==="reach")&&!(page==="assistant"&&assistantTab==="studio");
  const disabled=busy||demo;
  function navigate(key:string){setPage(key);setError("");setNotice("");setSourceFilter("all");setAnalyticsTab("summary");setAssistantTab("audit");setVideo(null);setQuery("");setSearchText("");setMetricFilter("all");setKindFilter("all");setMetricPage(0);setContentPage(0);setMobileNav(false);}
  function resetPages(){setMetricPage(0);setContentPage(0);setVideoPage(0);setVideo(null);}
