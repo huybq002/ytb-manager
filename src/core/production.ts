@@ -18,7 +18,7 @@ export function gitPath(v:unknown,empty=false){
  return s;
 }
 export function revision(v:unknown){if(typeof v!=="number"||!Number.isSafeInteger(v)||v<1||v>1000000)throw new ApiError(400,"Invalid revision");return v;}
-export type ProductionPackage={script:string;title:string;description:string;tags:string;thumbnail:string;video_name:string;video_sha256:string;video_bytes:number;commit_sha:string;artifact_run:string;thumbnail_sha256:string;quality_notes:string;audience:string;privacy:string;ai_disclosure:string};
+export type ProductionPackage={script:string;title:string;description:string;tags:string;thumbnail:string;video_name:string;video_path:string;thumbnail_path:string;video_sha256:string;video_bytes:number;commit_sha:string;artifact_run:string;thumbnail_sha256:string;quality_notes:string;audience:string;privacy:string;ai_disclosure:string};
 export function parsePackage(value:unknown):ProductionPackage{
  const p=object(value);
  const digest=(v:unknown,optional=false)=>{const s=field(v,64,!optional);if(s&&!/^[a-f0-9]{64}$/.test(s))throw new ApiError(400,"SHA-256 không hợp lệ");return s;};
@@ -31,7 +31,9 @@ export function parsePackage(value:unknown):ProductionPackage{
  if(artifact_run&&!/^\d+$/.test(artifact_run))throw new ApiError(400,"Invalid GitHub Actions run ID");
  const audience=field(p.audience,30),privacy=field(p.privacy,20),ai_disclosure=field(p.ai_disclosure,20);
  if(!["made_for_kids","not_made_for_kids"].includes(audience)||!["private","unlisted","public"].includes(privacy)||!["yes","no","review_required"].includes(ai_disclosure))throw new ApiError(400,"Cần thiết lập đối tượng, quyền riêng tư và khai báo AI");
- const result={script:field(p.script,6000),title:field(p.title,100),description:field(p.description,3500),tags:field(p.tags,500,false),thumbnail:field(p.thumbnail,500,false),video_name,video_sha256:digest(p.video_sha256),video_bytes:p.video_bytes,commit_sha,artifact_run,thumbnail_sha256:digest(p.thumbnail_sha256,true),quality_notes:field(p.quality_notes,2000),audience,privacy,ai_disclosure};
+ const video_path=gitPath(p.video_path??"",true),thumbnail_path=gitPath(p.thumbnail_path??"",true);
+ if(video_path&&(!video_path.endsWith(".mp4")||video_path.split("/").at(-1)!==video_name)||thumbnail_path&&!/\.(jpg|jpeg|png|webp)$/i.test(thumbnail_path))throw new ApiError(400,"Invalid artifact path");
+ const result={video_path,thumbnail_path,script:field(p.script,6000),title:field(p.title,100),description:field(p.description,3500),tags:field(p.tags,500,false),thumbnail:field(p.thumbnail,500,false),video_name,video_sha256:digest(p.video_sha256),video_bytes:p.video_bytes,commit_sha,artifact_run,thumbnail_sha256:digest(p.thumbnail_sha256,true),quality_notes:field(p.quality_notes,2000),audience,privacy,ai_disclosure};
  if(new TextEncoder().encode(JSON.stringify(result)).length>14000)throw new ApiError(413,"Package vượt 14 KiB");
  return result;
 }

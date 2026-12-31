@@ -1,10 +1,13 @@
 import {ApiError,Db,eq} from "../core/db.ts";
+import {githubPreview} from "./github-preview.ts";
+import {githubBrowse,sourceToken,ghFetch,ghBudget,encodedPath} from "./github.ts";
+import type {Env} from "../core/types.ts";
 import {digest} from "../core/crypto.ts";
 import {field,gitPath,object,parsePackage,repoName,revision,uuid} from "../core/production.ts";
-export type Source={id:string;channel_id:string;repository:string;branch:string;root_path:string;mode:"public"|"runner";brief:string;created_at:string};
+export type Source={id:string;channel_id:string;repository:string;branch:string;root_path:string;mode:"public"|"runner"|"github";github_installation_id?:string|null;brief:string;created_at:string};
 export type Task={id:string;source_id:string;title:string;status:string;revision:number;package:Record<string,unknown>;feedback:string;created_at:string;updated_at:string};
 const own=(owner:string)=>({owner_id:eq(owner)});
-const sourceFields="id,channel_id,repository,branch,root_path,mode,brief,created_at";
+const sourceFields="id,channel_id,repository,branch,root_path,mode,brief,created_at,github_installation_id";
 const taskFields="id,source_id,title,status,revision,package,feedback,created_at,updated_at";
 const taskSummary="id,source_id,title,status,revision,feedback,created_at,updated_at";
 export async function sourceById(db:Db,owner:string,id:unknown){
@@ -28,25 +31,25 @@ async function readText(r:Request|Response,max:number){
  try{for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.length;if(bytes>max){await reader.cancel();throw new ApiError(413,"Body quá lớn");}out+=decoder.decode(value,{stream:true});}return out+decoder.decode();}finally{reader.releaseLock();}
 }
 async function body(r:Request){try{return object(JSON.parse(await readText(r,20000)));}catch(e){if(e instanceof ApiError)throw e;throw new ApiError(400,"JSON không hợp lệ");}}
-async function github(path:string,accept="application/vnd.github+json"){
- const r=await fetch("https://api.github.com/repos/"+path,{headers:{accept,"user-agent":"ytb-manager-content-pipeline"},redirect:"error",signal:AbortSignal.timeout(12000),cache:"no-store"});
+async function github(path:string,accept="application/vnd.github+json",token?:string){
+ const r=await ghFetch("repos/"+path,token,{},accept);
  if(!r.ok)throw new ApiError(r.status===404?404:r.status===403||r.status===429?429:502,"GitHub không truy cập được ("+r.status+"). Repo private dùng Runner.");
  return readText(r,accept.includes("raw")?12000:64000);
 }
-export async function resolveCommit(s:Source){
- if(s.mode!=="public")throw new ApiError(400,"Nguồn Runner không gọi GitHub từ cloud");
+export async function resolveCommit(s:Source,token?:string){
+ if(s.mode!=="public"&&s.mode!=="github")throw new ApiError(400,"Nguồn Runner không gọi GitHub từ cloud");
  // Never use user-supplied absolute URL, arbitrary hosts, credentials or redirects.
  const repo=repoName(s.repository),branch=gitPath(s.branch);
- const data=object(JSON.parse(await github(repo+"/branches/"+encodeURIComponent(branch))));
+ const data=object(JSON.parse(await github(repo+"/branches/"+encodeURIComponent(branch),undefined,token)));
  const sha=object(data.commit).sha;
  if(typeof sha!=="string"||!/^[a-f0-9]{40}$/.test(sha))throw new ApiError(502,"GitHub commit không hợp lệ");
  return sha;
 }
-export async function importMarkdown(s:Source,pathValue:unknown){
+export async function importMarkdown(s:Source,pathValue:unknown,token?:string){
  const path=gitPath(pathValue),root=gitPath(s.root_path,true);
  if(!path.endsWith(".md")||(root&&!(path.startsWith(root+"/"))))throw new ApiError(400,"Chỉ nhận Markdown trong thư mục nguồn");
- const commit_sha=await resolveCommit(s);
- const markdown=await github(repoName(s.repository)+"/contents/"+path.split("/").map(encodeURIComponent).join("/")+"?ref="+commit_sha,"application/vnd.github.raw+json");
+ const commit_sha=await resolveCommit(s,token);
+ const markdown=await github(repoName(s.repository)+"/contents/"+path.split("/").map(encodeURIComponent).join("/")+"?ref="+commit_sha,"application/vnd.github.raw+json",token);
  return {markdown,commit_sha,source_path:path};
 }
 export async function transition(db:Db,owner:string,id:unknown,rev:unknown,action:string,actor:"human"|"runner",source:string|null,pkg:unknown=null,feedback=""){
@@ -82,23 +85,25 @@ export async function authenticateRunner(db:Db,request:Request){
  if(row.limited)throw new ApiError(429,"Daily MCP budget exhausted");
  return {owner:row.owner_id,source:row.source_id};
 }
-export async function productionApi(db:Db,owner:string,r:Request,id?:string,action?:string,extra?:string){
+export async function productionApi(db:Db,owner:string,r:Request,id?:string,action?:string,extra?:string,env:Env={}){
  if(id==="sources"){
   if(r.method==="GET"&&!action)return db.list<Source>("content_sources",{...own(owner),select:sourceFields,order:"created_at.desc,id",limit:"100"});
   if(r.method==="POST"&&!action){
    const b=await body(r);
    if(!uuid(b.channel_id)||!(await db.list("channels",{...own(owner),id:eq(b.channel_id),select:"id",limit:"1"})).length)throw new ApiError(404,"Kênh không tồn tại");
-   const mode=b.mode;if(mode!=="runner"&&mode!=="public")throw new ApiError(400,"Invalid source mode");
-   const s={repository:repoName(b.repository),branch:gitPath(b.branch),root_path:gitPath(b.root_path??"",true),brief:field(b.brief,2000,false),mode,channel_id:b.channel_id};
-   if(mode==="public"){await budget(db,owner,"github");await resolveCommit(s as Source);}
+   const mode=b.mode;if(mode!=="runner"&&mode!=="public"&&mode!=="github")throw new ApiError(400,"Invalid source mode");
+   const s={repository:repoName(b.repository),branch:gitPath(b.branch),root_path:gitPath(b.root_path??"",true),brief:field(b.brief,2000,false),mode,channel_id:b.channel_id,github_installation_id:mode==="github"?b.github_installation_id:null};
+   if(mode!=="runner"){await ghBudget(db,owner);await resolveCommit(s as Source,await sourceToken(db,env,owner,s as Source));}
    await budget(db,owner);
    return (await db.insert<Source>("content_sources",{...s,owner_id:owner}))[0];
   }
+  if(action&&r.method==="GET"&&extra&&["branches","files","read"].includes(extra)){const s=await sourceById(db,owner,action);return githubBrowse(db,env,owner,s,extra,Object.fromEntries(new URL(r.url).searchParams));}
   if(action&&r.method==="POST"){
    const s=await sourceById(db,owner,action);
    if(extra==="key"){const b=await body(r);return issueRunner(db,owner,s,b.label);}
-   if(extra==="verify"){await budget(db,owner,"github");return {commit_sha:await resolveCommit(s)};}
-   if(extra==="import"){const b=await body(r);await budget(db,owner,"github");await budget(db,owner,"github");return createTask(db,owner,s,b.title,await importMarkdown(s,b.path));}
+   if(extra==="verify"){await ghBudget(db,owner);return {commit_sha:await resolveCommit(s,await sourceToken(db,env,owner,s))};}
+   if(extra==="connect"){const b=await body(r);const next={...s,mode:"github" as const,github_installation_id:b.github_installation_id as string};await ghBudget(db,owner);await resolveCommit(next,await sourceToken(db,env,owner,next));await budget(db,owner);return (await db.patch<Source>("content_sources",{...own(owner),id:eq(s.id)},{mode:"github",github_installation_id:next.github_installation_id}))[0];}
+   if(extra==="import"){const b=await body(r);await budget(db,owner,"github");await budget(db,owner,"github");const doc=await githubBrowse(db,env,owner,s,"read",{path:b.path}) as {text:string;commit_sha:string;path:string};return createTask(db,owner,s,b.title,{markdown:doc.text,commit_sha:doc.commit_sha,source_path:doc.path});}
   }
  }
  if(id==="tasks"){
@@ -110,6 +115,7 @@ export async function productionApi(db:Db,owner:string,r:Request,id?:string,acti
   }
   if(r.method==="POST"&&!action){const b=await body(r);return createTask(db,owner,await sourceById(db,owner,b.source_id),b.title);}
   if(action&&uuid(action)){
+   if(r.method==="GET"&&extra&&["video","thumbnail"].includes(extra)){const [task]=await db.list<Task>("production_tasks",{...own(owner),id:eq(action),select:taskFields,limit:"1"});if(!task)throw new ApiError(404,"Không tìm thấy video");return githubPreview(db,env,owner,await sourceById(db,owner,task.source_id),task,extra,r);}
    if(r.method==="GET"&&!extra){
     const [task]=await db.list<Task>("production_tasks",{...own(owner),id:eq(action),select:taskFields,limit:"1"});
     if(!task)throw new ApiError(404,"Không tìm thấy video");
@@ -127,10 +133,13 @@ export async function productionApi(db:Db,owner:string,r:Request,id?:string,acti
  }
  throw new ApiError(404,"Production endpoint not found");
 }
-export async function runnerTool(db:Db,owner:string,source:string,name:unknown,input:unknown){
+export async function runnerTool(db:Db,owner:string,source:string,name:unknown,input:unknown,env:Env={}){
  const a=object(input??{});
  const s=await sourceById(db,owner,source);
  if(name==="get_content_source")return s;
+ if(name==="list_repository_branches")return githubBrowse(db,env,owner,s,"branches",a);
+ if(name==="list_repository_files")return githubBrowse(db,env,owner,s,"files",a);
+ if(name==="read_repository_file")return githubBrowse(db,env,owner,s,"read",a);
  if(name==="get_production_tasks"){
   const page=a.page??0;if(!Number.isInteger(page)||Number(page)<0||Number(page)>99)throw new ApiError(400,"Invalid page");
   const rows=await db.list<Task>("production_tasks",{...own(owner),source_id:eq(source),status:"in.(idea,producing,changes_requested)",select:taskFields,order:"updated_at.desc,id",limit:"6",offset:String(Number(page)*5)});
