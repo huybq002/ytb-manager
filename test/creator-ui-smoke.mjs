@@ -89,5 +89,5 @@ try{
  await page.getByRole("button",{name:"Khám phá video",exact:true}).click();
  assert.equal(await page.getByRole("button",{name:"Tra cứu trực tiếp",exact:true}).isEnabled(),false);
  assert.equal(calls.length,before);assert.deepEqual(errors,[]);
- console.log("Creator Intelligence browser fixture: research, metadata, draft, ideas, terms, reach, preview PASS");
+ console.log("Creator Intelligence browser fixture: research, metadata, draft, SEO preflight, chapters, comparison, ideas, terms, reach, preview PASS");
 }finally{await browser.close()}
