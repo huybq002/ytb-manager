@@ -17,6 +17,10 @@ try{
  await page.getByRole("button",{name:"Khán giả",exact:true}).click();
  await page.getByRole("heading",{name:"Thiết bị",exact:true}).waitFor();
  await page.getByText("Điện thoại",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"7 ngày",exact:true}).click();
+ await page.getByText("Kỳ này bắt đầu trước khoảng lọc; không phải số liệu riêng của khoảng đã chọn.",{exact:true}).first().waitFor();
+ assert.ok(await page.locator(".breakdown-grid").evaluate(e=>getComputedStyle(e).alignItems==="start"));
+ await page.getByRole("button",{name:"30 ngày",exact:true}).click();
  await page.getByRole("button",{name:"Reach & CTR",exact:true}).click();
  assert.equal(await page.getByRole("button",{name:"Bật báo cáo Reach"}).isEnabled(),false);
  await page.getByRole("button",{name:"Dữ liệu chi tiết",exact:true}).click();
@@ -41,6 +45,12 @@ try{
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),"mobile page overflows");
  await page.getByRole("button",{name:"Đổi giao diện sáng/tối"}).click();
  assert.equal(await page.locator(".app-shell").getAttribute("data-theme"),"dark");
+ assert.equal(await page.locator(".app-shell").evaluate(e=>getComputedStyle(e).colorScheme),"dark");
+ await page.setViewportSize({width:1366,height:900});await menu("Tổng quan").click();
+ const contrast=await page.locator(".platform-row-info strong").first().evaluate(e=>{
+  const rgb=x=>x.match(/\d+/g).slice(0,3).map(Number);const lum=x=>rgb(x).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+  const fg=lum(getComputedStyle(e).color), bg=lum(getComputedStyle(e.closest(".panel")).backgroundColor);return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+ });assert.ok(contrast>=4.5,"platform text dark contrast: "+contrast);
  assert.deepEqual(errors,[]);
  console.log("Analytics preview: tabs, charts, scope, all dashboard pages, mobile and dark mode PASS");
 }finally{await browser.close();}

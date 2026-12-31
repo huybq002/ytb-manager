@@ -1,6 +1,5 @@
 import {fmt,type Metric} from "./model.ts";
-export const sourceNames:Record<string,string>={"YouTube Data API":"YouTube · Dữ liệu công khai","YouTube Analytics API":"YouTube · Phân tích","YouTube Reporting API":"YouTube · Reach","youtube.data":"YouTube · Tổng tích lũy","youtube.analytics":"YouTube · Phân tích","youtube.reporting":"YouTube · Reach","tiktok.display":"TikTok","facebook.graph":"Facebook · Tổng tích lũy","facebook.video_insights":"Facebook · Phân tích video","manual.csv":"CSV nhập tay","preview.snapshot":"Dữ liệu mẫu"};
-export const sourceName=(s:string)=>sourceNames[s]||"Nguồn khác";
+export {sourceName,sourceNames,entityName,dimensionGroupName,jobName} from "../../src/core/display.ts";
 export const unitName=(u:string)=>({count:"",percent:"%",minutes:"phút",seconds:"giây",milliseconds:"ms",ratio:"tỷ lệ"} as Record<string,string>)[u]??u;
 export const metricValue=(m:Metric)=>fmt(m.value)+(m.currency?" "+m.currency:unitName(m.unit)==="%"?"%":unitName(m.unit)?" "+unitName(m.unit):"");
 const dimensionNames:Record<string,string>={country:"Quốc gia",deviceType:"Thiết bị",insightTrafficSourceType:"Nguồn lưu lượng",ageGroup:"Độ tuổi",gender:"Giới tính",window_start:"Từ ngày"};
@@ -24,3 +23,6 @@ export function breakdowns(rows:Metric[]):Breakdown[]{
  }
  return out;
 }
+
+/** Window dates describe the actual observation; an end-date match is not an exact range match. */
+export function windowOutsideRange(from:string,to:string,scope:{from:string;to:string}){return from<scope.from||to>scope.to;}

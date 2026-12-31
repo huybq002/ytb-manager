@@ -1,3 +1,4 @@
+import {sourceName} from "../core/display.ts";
 import {ApiError,Db,eq} from "../core/db.ts";
 import {reportFilters} from "./reports.ts";
 import type {Recommendation,Video} from "./assistant.ts";
@@ -14,8 +15,11 @@ export function qualityWarnings(q:Quality,now=Date.now()):Recommendation[]{
  if(q.channel.has_error||q.job?.status==="failed"||q.job?.status==="partial")push("Đồng bộ lỗi hoặc chưa đầy đủ","Mở lịch sử đồng bộ; kiểm tra quyền và cursor, không tự coi thiếu là 0.");
  if(!q.coverage.length)push("Thiếu chỉ số trong kỳ","Không thể kết luận về hiệu suất khi chưa có quan sát.");
  if(q.catalog.undated_count)push("Video thiếu ngày xuất bản",q.catalog.undated_count+" mục không thể xếp vào kỳ báo cáo.");
- for(const c of q.counts)if(c.unit==="count"&&c.value!==q.catalog.stored_count)push("Số video không khớp",c.source+" ("+c.date+"): "+c.value+"; catalog hiện tại: "+q.catalog.stored_count+". Khác phạm vi/thời điểm hoặc chưa backfill; không sửa số tự động.");
- for(const v of q.video_views){if(v.observed<q.catalog.stored_count)push("Snapshot video thiếu độ phủ",v.source+" ("+v.date+"): "+v.observed+"/"+q.catalog.stored_count+" video có quan sát. Video còn lại không phải 0.","normal");if(v.zero_count>0&&v.zero_count*2>=v.observed)push("Nhiều snapshot video bằng 0",v.source+" ("+v.date+"): "+v.zero_count+"/"+v.observed+" video có quan sát bằng 0. Đối chiếu Studio và trạng thái video, không suy diễn nguyên nhân.");}
+ for(const c of q.counts)if(c.unit==="count"&&c.value!==q.catalog.stored_count){
+  if(c.source==="youtube.data")push("Khác phạm vi số video", "YouTube công khai ("+c.date+"): "+c.value+"; thư viện đã lưu: "+q.catalog.stored_count+". YouTube chỉ đếm video công khai; thư viện có thể gồm video không công khai hoặc dữ liệu từ thời điểm khác. Đối chiếu theo trạng thái trong Studio, không xóa video hoặc sửa số tự động.",c.value>q.catalog.stored_count?"high":"normal");
+  else push("Số video không khớp",sourceName(c.source)+" ("+c.date+"): "+c.value+"; thư viện đã lưu: "+q.catalog.stored_count+". Khác phạm vi/thời điểm hoặc chưa đồng bộ đủ; không sửa số tự động.");
+ }
+ for(const v of q.video_views){if(v.observed<q.catalog.stored_count)push("Snapshot video thiếu độ phủ",sourceName(v.source)+" ("+v.date+"): "+v.observed+"/"+q.catalog.stored_count+" video có quan sát. Video còn lại không phải 0.","normal");if(v.zero_count>0&&v.zero_count*2>=v.observed)push("Nhiều snapshot video bằng 0",sourceName(v.source)+" ("+v.date+"): "+v.zero_count+"/"+v.observed+" video có quan sát bằng 0. Đối chiếu Studio và trạng thái video, không suy diễn nguyên nhân.");}
  if(q.coverage_truncated||q.counts_truncated||q.video_views_truncated)push("Kết quả giới hạn","Thu hẹp khoảng ngày hoặc xem báo cáo gốc.");
  if(q.channel.platform==="tiktok")push("Đối chiếu TikTok Studio","Display API chỉ trả thống kê được cấp quyền. Kiểm tra đúng môi trường Sandbox/Production; không suy diễn các chỉ số chuyên sâu.","normal");
  return alerts;
@@ -49,10 +53,10 @@ export function seriesGaps(titles:string[]):string[]{
 export function strategySuggestions(q:Quality,raw:MetricRow[],titles:string[]):Recommendation[]{
  const out:Recommendation[]=[];
  const daily=raw.filter(r=>r.metric==="avg_watch_percent"&&r.kind==="daily"&&r.dimension===""&&r.unit==="percent"&&r.source==="youtube.analytics").sort((a,b)=>b.date.localeCompare(a.date));
- if(daily[0]&&daily[0].value<25)out.push({priority:"high",title:"Thử cải thiện phần mở đầu",detail:"Quan sát "+daily[0].date+": "+daily[0].value+"% xem trung bình (youtube.analytics daily). Mốc 25% là giả thuyết biên tập, không phải chuẩn nền tảng. Thử hook ngắn và đo lại cùng nguồn."});
+ if(daily[0]&&daily[0].value<25)out.push({priority:"high",title:"Thử cải thiện phần mở đầu",detail:"Quan sát "+daily[0].date+": "+daily[0].value+"% xem trung bình (YouTube · Phân tích, daily). Mốc 25% là giả thuyết biên tập, không phải chuẩn nền tảng. Thử hook ngắn và đo lại cùng nguồn."});
  const related=raw.filter(r=>r.metric==="views"&&r.kind==="window"&&r.source==="youtube.analytics"&&r.unit==="count"&&!r.currency&&r.dimension.startsWith("insightTrafficSourceType:RELATED_VIDEO|window_start:")).sort((a,b)=>b.date.localeCompare(a.date))[0];
  const search=related&&raw.find(r=>r.metric==="views"&&r.kind==="window"&&r.source===related.source&&r.date===related.date&&r.unit===related.unit&&r.currency===related.currency&&r.dimension===related.dimension.replace("RELATED_VIDEO","YT_SEARCH"));
- if(related&&search)out.push({priority:"normal",title:related.value>search.value?"Thử cụm video liên quan và SEO tìm kiếm":"Thử mở rộng nội dung tìm kiếm",detail:"Cùng cửa sổ "+related.dimension.split("window_start:")[1]+" — "+related.date+": RELATED_VIDEO "+related.value+", YT_SEARCH "+search.value+" (views, "+related.source+"). Chọn chủ đề gần nội dung đã có; khác biệt không chứng minh nguyên nhân."});
+ if(related&&search)out.push({priority:"normal",title:related.value>search.value?"Thử cụm video liên quan và SEO tìm kiếm":"Thử mở rộng nội dung tìm kiếm",detail:"Cùng cửa sổ "+related.dimension.split("window_start:")[1]+" — "+related.date+": Video đề xuất "+related.value+", Tìm kiếm YouTube "+search.value+" (lượt xem, "+sourceName(related.source)+"). Chọn chủ đề gần nội dung đã có; khác biệt không chứng minh nguyên nhân."});
  const bad=titles.filter(title=>metadataWarnings({title,id:"",channel_id:"",external_id:""}).length>0).length;
  if(bad)out.push({priority:"high",title:"Chuẩn hóa tiêu đề trước khi thử",detail:bad+"/"+titles.length+" tiêu đề trong mẫu catalog gần nhất có cảnh báo định dạng. Duyệt thủ công, không tự sửa nội dung."});
  const gaps=seriesGaps(titles);if(gaps.length)out.push({priority:"normal",title:"Mẫu series có khoảng trống số tập",detail:gaps.join("; ")+". Chỉ dựa trên mẫu tiêu đề; kiểm tra danh sách đầy đủ trước khi kết luận tập bị thiếu."});
