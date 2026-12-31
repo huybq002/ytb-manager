@@ -55,9 +55,9 @@ export async function exchange(env:Env,p:Platform,code:string):Promise<Connected
  }
  return pages;
 }
-export async function refresh(env:Env,p:Platform,t:Tokens):Promise<Tokens> {
+export async function refresh(env:Env,p:Platform,t:Tokens,force=false):Promise<Tokens> {
  if(p==="facebook") return t;
- if(t.expiresAt && Date.parse(t.expiresAt)>Date.now()+180000) return t;
+ if(!force&&t.expiresAt && Date.parse(t.expiresAt)>Date.now()+180000) return t;
  if(!t.refresh) throw new ApiError(401,"Reconnect required");
  if(p==="youtube") return parseTokens(await postForm("https://oauth2.googleapis.com/token",{client_id:required(env,"GOOGLE_CLIENT_ID"),client_secret:required(env,"GOOGLE_CLIENT_SECRET"),refresh_token:t.refresh,grant_type:"refresh_token"}),t);
  return parseTokens(await postForm("https://open.tiktokapis.com/v2/oauth/token/",{client_key:required(env,"TIKTOK_CLIENT_KEY"),client_secret:required(env,"TIKTOK_CLIENT_SECRET"),refresh_token:t.refresh,grant_type:"refresh_token"}),t);

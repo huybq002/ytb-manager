@@ -1,8 +1,8 @@
-export type Channel={id:string;title:string;platform:string;external_id:string;project_id?:string;avatar_url?:string;status:string;last_synced_at?:string;last_error?:string};
+export type Channel={id:string;title:string;platform:string;external_id:string;project_id?:string;avatar_url?:string;status:string;last_synced_at?:string;next_sync_at?:string;last_error?:string};
 export type Project={id:string;name:string};
 export type Metric={channel_id:string;entity:string;entity_id:string;date:string;metric:string;value:number;kind:string;source:string;unit:string;dimension:string;currency:string};
 export type Content={id:string;channel_id:string;external_id:string;title:string;url?:string;thumbnail_url?:string;published_at?:string;duration_seconds?:number};
-export type Job={id:string;channel_id:string;status:string;error?:string;created_at:string;pages_completed?:number;failure_count?:number;can_resume?:boolean};
+export type Job={id:string;channel_id:string;status:string;error?:string;created_at:string;started_at?:string;available_at?:string;finished_at?:string;pages_completed?:number;failure_count?:number;can_resume?:boolean};
 export type Asset={id:string;name:string;provider:string;size_bytes:number;status:string;mime_type:string};
 export type Cost={id:string;date:string;amount:number;currency:string;note?:string;project_id?:string;channel_id?:string};
 export type Usage={database_bytes:number;media:Record<string,number>;operations:Record<string,number>;r2_enabled:boolean};
