@@ -71,7 +71,7 @@ export default function Dashboard({demo=false}:{demo?:boolean}){
  useEffect(()=>{
   if(demo){const d=previewData();setUser({email:"demo@example.invalid"});setChannels(d.channels);setProjects(d.projects);setMetrics(d.metrics);setContents(d.contents);setJobs(d.jobs);setCosts(d.costs);setMedia(d.media);setUsage(d.usage);setChecking(false);return;}
   (async()=>{try{let me;try{me=await req<{user:{email?:string}}>("auth/me");}catch{me=await req<{user:{email?:string}}>("auth/refresh",{method:"POST"});}setUser(me.user);}catch{}finally{setChecking(false);}})();
-  const p=new URLSearchParams(location.search);if(p.get("error"))setError(p.get("error")!);if(p.get("connected"))setNotice("Kết nối "+p.get("connected")+" thành công.");
+  const p=new URLSearchParams(location.search);if(/^\d{1,3}$/.test(p.get("github_connected")||"")){setPage("sources");const count=Number(p.get("github_connected"));if(count>0)setNotice("Đã kết nối "+count+" tài khoản GitHub.");else setError("GitHub đã xác nhận danh tính nhưng chưa có installation phù hợp. Cài App vào repo rồi kết nối lại.");p.delete("github_connected");history.replaceState(null,"",location.pathname+(p.size?"?"+p:"")+location.hash);}if(p.get("error"))setError(p.get("error")!);if(p.get("connected"))setNotice("Kết nối "+p.get("connected")+" thành công.");
  },[demo]);
  useEffect(()=>{if(user&&!demo)void refresh();},[user,demo,refresh]);
  useEffect(()=>{if(!user||demo||!rangeValid||!(["overview","channels"].includes(page)||page==="analytics"&&analyticsTab==="summary"))return;let active=true;setReportLoading(true);setOverview(emptyOverview);

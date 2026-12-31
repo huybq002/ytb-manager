@@ -69,3 +69,86 @@ test("Public repo lookup returns honest rate-limit/permission errors",async(t)=>
  const r=()=>githubApi(db,env,"owner",new Request(env.APP_URL+"/api/v2/github/public-repo?repository=huybq002/yt-len-story"),"public-repo");
  await assert.rejects(r(),/từ chối quyền đọc/);remaining="0";await assert.rejects(r(),/hết quota/);code=404;await assert.rejects(r(),/Không tìm thấy repository/);
 });
+
+test("GitHub HTTPS transport refuses redirects and uses uncached explicit GET",async(t)=>{
+ let calls=0;const {ghFetch}=await import("../src/server/github.ts");
+ t.mock.method(globalThis,"fetch",async(input:string,init:RequestInit)=>{
+  calls++;assert.equal(input,"https://api.github.com/user");
+  assert.equal(init.method,"GET");assert.equal(init.redirect,"manual");assert.equal(init.cache,"no-store");
+  assert.equal((init.headers as Record<string,string>)["Cache-Control"],"no-store");
+  return new Response(null,{status:302,headers:{location:"https://untrusted.invalid/?secret=hidden"}});
+ });
+ await assert.rejects(ghFetch("user","token"),e=>String(e).includes("302")&&!String(e).includes("untrusted")&&!String(e).includes("token"));
+ assert.equal(calls,1);
+});
+test("OAuth callback consumes state, exchanges once, validates personal identity and scopes installation",async(t)=>{
+ const e={...env,GITHUB_APP_ID:"42",GITHUB_APP_PRIVATE_KEY:"unit",GITHUB_APP_SLUG:"ytb",GITHUB_APP_CLIENT_ID:"client",GITHUB_APP_CLIENT_SECRET:"fake"};
+ let exchanges=0,inserted:unknown[]=[];let used=false;
+ t.mock.method(globalThis,"fetch",async(input:string,init:RequestInit)=>{
+  const u=new URL(input);
+  if(u.pathname.endsWith("/consume_github_connect")){const result=!used;used=true;return Response.json(result);}
+  if(u.pathname.endsWith("/reserve_budget"))return Response.json(true);
+  if(u.pathname==="/login/oauth/access_token"){
+   exchanges++;assert.equal(u.hostname,"github.com");assert.equal(init.method,"POST");
+   assert.equal(init.redirect,"manual");assert.equal(init.cache,"no-store");
+   assert.equal((init.headers as Record<string,string>)["Content-Type"],"application/x-www-form-urlencoded");
+   assert.deepEqual(Object.fromEntries(new URLSearchParams(String(init.body))),{client_id:"client",client_secret:"fake",code:"code",redirect_uri:"https://app.example/api/v2/github/callback"});
+   return Response.json({access_token:"short-lived"});
+  }
+  if(u.hostname==="api.github.com"&&u.pathname==="/user")return Response.json({id:7,login:"huybq002"});
+  if(u.hostname==="api.github.com"&&u.pathname==="/user/installations")return Response.json({installations:[
+   {id:123,app_id:42,account:{id:7,login:"huybq002",type:"User"}},
+   {id:124,app_id:42,account:{id:8,login:"other",type:"User"}},
+   {id:125,app_id:99,account:{id:7,login:"huybq002",type:"User"}},
+   {id:126,app_id:42,suspended_at:"now",account:{id:7,login:"huybq002",type:"User"}}]});
+  if(u.pathname.endsWith("/github_installations")){inserted.push(JSON.parse(String(init.body)));return Response.json([]);}
+  throw new Error("unexpected");
+ });
+ const req=new Request(env.APP_URL+"/api/v2/github/callback?state=state&code=code");
+ const res=await githubApi(db,e,"owner",req,"callback");assert.ok(res instanceof Response);
+ assert.equal(res.status,303);assert.equal(res.headers.get("location"),env.APP_URL+"/dashboard?github_connected=1");
+ assert.equal(exchanges,1);assert.deepEqual(inserted,[{owner_id:"owner",installation_id:"123",account_login:"huybq002",account_type:"User",disabled_at:null}]);
+ await assert.rejects(githubApi(db,e,"owner",req,"callback"),/Invalid GitHub state/);assert.equal(exchanges,1);
+});
+test("OAuth failures return sanitized stage and never replay the code",async(t)=>{
+ const e={...env,GITHUB_APP_ID:"42",GITHUB_APP_PRIVATE_KEY:"unit",GITHUB_APP_SLUG:"ytb",GITHUB_APP_CLIENT_ID:"client",GITHUB_APP_CLIENT_SECRET:"fake"};
+ let calls=0;
+ t.mock.method(globalThis,"fetch",async(input:string)=>{if(input.includes("db.example"))return Response.json(true);calls++;throw new Error("hidden-secret");});
+ await assert.rejects(githubApi(db,e,"owner",new Request(env.APP_URL+"/api/v2/github/callback?state=state&code=code"),"callback"),err=>String(err).includes("đổi mã OAuth")&&!String(err).includes("hidden-secret"));
+ assert.equal(calls,1);
+});
+test("Public preview pre-link reads without persisting a source",async(t)=>{
+ t.mock.method(globalThis,"fetch",async(input:string,init:RequestInit)=>{
+  if(input.includes("reserve_budget"))return Response.json(true);
+  assert.equal(new URL(input).hostname,"api.github.com");
+  assert.equal((init.headers as Record<string,string>).Authorization,undefined);
+  if(input.endsWith("/branches/main"))return Response.json({commit:{sha,commit:{tree:{sha:tree}}}});
+  if(input.endsWith("/trees/"+tree))return Response.json({tree:[{path:"README.md",mode:"100644",sha:blob,size:4}]});
+  if(input.endsWith("/blobs/"+blob))return Response.json({encoding:"base64",size:4,content:"dGVzdA=="});
+  throw Error("unexpected");
+ });
+ const root=env.APP_URL+"/api/v2/github/public-preview/";
+ const p="?repository=huybq002/yt-len-story&branch=main";
+ assert.deepEqual(await githubApi(db,env,"owner",new Request(root+"files"+p),"public-preview","files"),{commit_sha:sha,items:[{name:"README.md",path:"README.md",type:"file",size:4}],has_more:false});
+ assert.deepEqual(await githubApi(db,env,"owner",new Request(root+"read"+p+"&path=README.md&commit_sha="+sha),"public-preview","read"),{commit_sha:sha,path:"README.md",text:"test"});
+});
+
+test("Private preview requires owner-scoped installation and repo-limited token",async(t)=>{
+ const key=generateKeyPairSync("rsa",{modulusLength:2048}).privateKey.export({type:"pkcs1",format:"pem"}).toString();
+ const e={...env,GITHUB_APP_ID:"42",GITHUB_APP_PRIVATE_KEY:key,GITHUB_APP_SLUG:"ytb",GITHUB_APP_CLIENT_ID:"client",GITHUB_APP_CLIENT_SECRET:"fake"};
+ let tokenCalls=0;
+ t.mock.method(globalThis,"fetch",async(input:string,init:RequestInit)=>{
+  const u=new URL(input);
+  if(u.pathname.endsWith("/reserve_budget"))return Response.json(true);
+  if(u.pathname.endsWith("/github_installations")){assert.equal(u.searchParams.get("owner_id"),"eq.owner");assert.equal(u.searchParams.get("id"),"eq."+id);return Response.json([{id,installation_id:"123",account_login:"huybq002",account_type:"User"}]);}
+  if(u.pathname==="/app/installations/123/access_tokens"){tokenCalls++;assert.deepEqual(JSON.parse(String(init.body)),{permissions:{contents:"read",metadata:"read"},repositories:["private"]});return Response.json({token:"short-lived"});}
+  assert.equal((init.headers as Record<string,string>).Authorization,"Bearer short-lived");
+  if(u.pathname.endsWith("/branches/main"))return Response.json({commit:{sha,commit:{tree:{sha:tree}}}});
+  if(u.pathname.endsWith("/trees/"+tree))return Response.json({tree:[]});
+  throw Error("unexpected");
+ });
+ const q=(repo:string)=>new Request(env.APP_URL+"/api/v2/github/"+id+"/files?repository="+repo+"&branch=main");
+ assert.deepEqual(await githubApi(db,e,"owner",q("huybq002/private"),id,"files"),{commit_sha:sha,items:[],has_more:false});
+ await assert.rejects(githubApi(db,e,"owner",q("other/private"),id,"files"),/outside installation/);
+ assert.equal(tokenCalls,1);
+});

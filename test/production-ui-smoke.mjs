@@ -16,6 +16,8 @@ await page.route("**/api/v2/**",async route=>{
  if(path==="auth/me")data={user:{email:"mock@example.invalid"}};
  else if(path==="github")data={configured:false,accounts:[]};
  else if(path==="github/public-repos")data={items:[{name:"huybq002/public-fixture",branch:"feat/production",private:false}],has_more:false};
+ else if(path==="github/public-preview/files")data={commit_sha:"a".repeat(40),items:[{name:"README.md",path:"README.md",type:"file",size:15}],has_more:false};
+ else if(path==="github/public-preview/read")data={text:"Fixture README"};
  else if(path==="github/public-repo")data={name:"huybq002/public-fixture",branch:"feat/production",private:false};
  else if(path==="channels")data=[{id,title:"Fixture channel",platform:"youtube",external_id:"UC"+"a".repeat(22),status:"connected"}];
  else if(path==="overview")data={series:[],snapshots:[],seriesTotal:0,seriesShown:0,snapshotsTruncated:false,contentCount:0};
@@ -33,6 +35,10 @@ try{
  await page.getByText(src.repository,{exact:true}).waitFor();
  await page.getByLabel("Tên tài khoản GitHub",{exact:true}).fill("huybq002");
  await page.getByRole("button",{name:"Tìm repository công khai",exact:true}).click();
+ await page.getByRole("button",{name:"Duyệt trước",exact:true}).click();
+ await page.getByRole("button",{name:"Đọc",exact:true}).click();
+ await page.getByText("Fixture README",{exact:true}).waitFor();
+ assert.equal(calls.filter(x=>x.path==="production/sources"&&x.method==="POST").length,0);
  await page.getByRole("button",{name:"Chọn repo công khai",exact:true}).click();
  assert.equal(await page.getByLabel("Repository",{exact:true}).inputValue(),"huybq002/public-fixture");
  assert.equal(await page.getByLabel("Nhánh",{exact:true}).inputValue(),"feat/production");

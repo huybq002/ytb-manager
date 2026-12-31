@@ -16,7 +16,7 @@ test("Source validation rejects arbitrary URLs, traversal and encoded paths",()=
 });
 test("Markdown import pins the public branch commit, bounds path and prevents redirects",async(t)=>{
  const mock=t.mock.method(globalThis,"fetch",async(input:string,init:RequestInit)=>{
-  assert.equal(init.redirect,"error");assert.ok(input.startsWith("https://api.github.com/repos/"+source.repository+"/"));
+  assert.equal(init.redirect,"manual");assert.ok(input.startsWith("https://api.github.com/repos/"+source.repository+"/"));
   if(input.endsWith("/branches/main"))return Response.json({commit:{sha}});
   assert.ok(input.endsWith("/contents/phim/a.md?ref="+sha));return new Response("# Script");
  });

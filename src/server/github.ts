@@ -11,8 +11,16 @@ const jsonHeaders={"Accept":"application/vnd.github+json","User-Agent":"ytb-mana
 const id=(v:unknown)=>{if(!/^\d{1,20}$/.test(String(v)))throw new ApiError(400,"Invalid GitHub ID");return String(v);};
 const page=(v:unknown)=>{const n=Number(v??0);if(!Number.isInteger(n)||n<0||n>99)throw new ApiError(400,"Invalid page");return n;};
 export function config(env:Env){if(!env.GITHUB_APP_ID||!env.GITHUB_APP_PRIVATE_KEY||!env.GITHUB_APP_CLIENT_ID||!env.GITHUB_APP_CLIENT_SECRET||!env.GITHUB_APP_SLUG)throw new ApiError(503,"GitHub App chưa được cấu hình.");return {app:env.GITHUB_APP_ID,key:env.GITHUB_APP_PRIVATE_KEY,client:env.GITHUB_APP_CLIENT_ID,secret:env.GITHUB_APP_CLIENT_SECRET,slug:env.GITHUB_APP_SLUG};}
+// Explicit uncached transport, with redirect refusal before any credential can be forwarded.
+async function githubTransport(url:string,init:RequestInit,stage:string){
+ let r:Response;
+ try{r=await fetch(url,{...init,cache:"no-store",redirect:"manual",signal:AbortSignal.timeout(15000)});}
+ catch(e){const timeout=e instanceof Error&&(e.name==="TimeoutError"||e.name==="AbortError");throw new ApiError(502,"GitHub · "+stage+": "+(timeout?"hết thời gian chờ.":"không kết nối được endpoint (lỗi mạng/transport)."));}
+ if(r.status>=300&&r.status<400)throw new ApiError(502,"GitHub · "+stage+": HTTP "+r.status+" chuyển hướng đã bị chặn để bảo vệ quyền truy cập.");
+ return r;
+}
 export async function ghFetch(path:string,token?:string,init:RequestInit={},accept=jsonHeaders.Accept){
- let r:Response;try{r=await fetch(api+path,{...init,headers:{...jsonHeaders,Accept:accept,...(token?{Authorization:"Bearer "+token}:{}),...init.headers},redirect:"error",signal:AbortSignal.timeout(15000)});}catch{throw new ApiError(502,"Không kết nối được GitHub API. Kiểm tra mạng hoặc cấu hình Worker.");}
+ const r=await githubTransport(api+path,{...init,method:init.method||"GET",headers:{...jsonHeaders,Accept:accept,"Cache-Control":"no-store",...(token?{Authorization:"Bearer "+token}:{}),...init.headers}},"API");
  if(!r.ok){if(r.status===404)throw new ApiError(404,"Không tìm thấy repository/nhánh hoặc chưa có quyền GitHub.");if(r.status===401)throw new ApiError(409,"GitHub chưa chấp nhận phiên xác thực; kết nối lại tài khoản.");if(r.status===429||r.status===403&&r.headers.get("x-ratelimit-remaining")==="0")throw new ApiError(429,"GitHub đã hết quota đọc; thử lại sau.");if(r.status===403)throw new ApiError(403,"GitHub từ chối quyền đọc.");throw new ApiError(502,"GitHub API (HTTP "+r.status+")");}return r;
 }
 export async function boundedText(r:Response,max:number){const reader=r.body?.getReader();if(!reader)throw new ApiError(502,"GitHub trả dữ liệu rỗng");let n=0,out="";const d=new TextDecoder("utf-8",{fatal:true});try{for(;;){const {value,done}=await reader.read();if(done)break;n+=value.length;if(n>max){await reader.cancel();throw new ApiError(413,"GitHub response quá lớn");}out+=d.decode(value,{stream:true});}return out+d.decode();}finally{reader.releaseLock();}}
@@ -64,6 +72,12 @@ export async function githubApi(db:Db,env:Env,owner:string,r:Request,idValue?:st
   if(!Array.isArray(rows))throw new ApiError(502,"GitHub không trả danh sách repository.");
   return {items:rows.filter(x=>x&&x.private===false&&typeof x.full_name==="string"&&typeof x.default_branch==="string").flatMap(x=>{try{const name=repoName(x.full_name);if(name.split("/")[0]!==login.toLowerCase())return [];return [{name:x.full_name,branch:gitPath(x.default_branch),private:false}];}catch{return [];}}),has_more:/rel="next"/.test(response.headers.get("link")||"")};
  }
+ // Authenticated owner can inspect a selected repository before creating a production source.
+ // The installation token is always narrowed to that repository. Anonymous discovery never gets a token.
+ if(r.method==="GET"&&(idValue==="public-preview"||uuid(idValue))&&["files","read","branches"].includes(action||"")){
+  const repository=repoName(url.searchParams.get("repository")),branch=gitPath(url.searchParams.get("branch")||"main");
+  return githubBrowse(db,env,owner,{repository,branch,root_path:"",mode:idValue==="public-preview"?"public":"github",github_installation_id:idValue==="public-preview"?null:idValue},action!,{path:url.searchParams.get("path")||"",page:url.searchParams.get("page")||"0",...(url.searchParams.has("commit_sha")?{commit_sha:url.searchParams.get("commit_sha")}:{})});
+ }
  if(r.method==="POST"&&idValue==="start"){
   const c=config(env);await ghBudget(db,owner);const state=crypto.randomUUID()+crypto.randomUUID();
   await db.insert("github_connect_states",{owner_id:owner,state_hash:await digest(state),expires_at:new Date(Date.now()+600000).toISOString()});
@@ -72,13 +86,22 @@ export async function githubApi(db:Db,env:Env,owner:string,r:Request,idValue?:st
  if(r.method==="GET"&&idValue==="callback"){
   const c=config(env),state=url.searchParams.get("state"),code=url.searchParams.get("code");
   if(!state||!code||!await db.rpc("consume_github_connect",{p_owner:owner,p_hash:await digest(state)}))throw new ApiError(403,"Invalid GitHub state");
-  const res=await fetch("https://github.com/login/oauth/access_token",{method:"POST",headers:{Accept:"application/json","Content-Type":"application/json"},body:JSON.stringify({client_id:c.client,client_secret:c.secret,code,redirect_uri:new URL("/api/v2/github/callback",env.APP_URL).href}),redirect:"error",signal:AbortSignal.timeout(15000)});
-  const data=object(JSON.parse(await boundedText(res,16000)));if(!res.ok||typeof data.access_token!=="string")throw new ApiError(403,"GitHub authorization failed");
-  const user=await get("user",data.access_token),rows=await get("user/installations?per_page=100",data.access_token);
-  let count=0;for(const item of rows.installations??[]){if(item.app_id!==Number(c.app)||item.suspended_at||!item.account?.login)continue;
+  // Never repeat a code exchange. State was consumed before the request.
+  await ghBudget(db,owner);
+  const res=await githubTransport("https://github.com/login/oauth/access_token",{method:"POST",headers:{Accept:"application/json","Cache-Control":"no-store","Content-Type":"application/x-www-form-urlencoded","User-Agent":jsonHeaders["User-Agent"]},body:new URLSearchParams({client_id:c.client,client_secret:c.secret,code,redirect_uri:new URL("/api/v2/github/callback",env.APP_URL).href}).toString()},"đổi mã OAuth");
+  let data:Record<string,unknown>;try{data=object(JSON.parse(await boundedText(res,16000)));}catch{throw new ApiError(502,"GitHub · đổi mã OAuth: HTTP "+res.status+", phản hồi không hợp lệ. Bắt đầu kết nối lại.");}
+  if(!res.ok||typeof data.access_token!=="string"){
+   const reason=data.error==="incorrect_client_credentials"?"Kiểm tra Client ID và Client Secret trên Worker.":data.error==="redirect_uri_mismatch"?"Kiểm tra URL callback trong GitHub App.":data.error==="bad_verification_code"?"Mã hết hạn hoặc đã dùng; bắt đầu kết nối lại.":"GitHub không cấp token. Bắt đầu kết nối lại.";
+   throw new ApiError(403,"GitHub · đổi mã OAuth: "+reason);
+  }
+  await ghBudget(db,owner);const user=await get("user",data.access_token);
+  if(!Number.isSafeInteger(user.id)||typeof user.login!=="string")throw new ApiError(502,"GitHub không xác nhận được danh tính.");
+  await ghBudget(db,owner);const rows=await get("user/installations?per_page=100",data.access_token);
+  if(!Array.isArray(rows.installations))throw new ApiError(502,"GitHub không trả danh sách installation hợp lệ.");
+  let count=0;for(const item of rows.installations??[]){if(!item||item.app_id!==Number(c.app)||item.suspended_at||typeof item.account?.login!=="string")continue;
    // Only link personal installations owned by the authorizing GitHub identity. Org support requires verified admin membership.
    if(item.account.type==="User"&&item.account.id!==user.id)continue;
-   if(item.account.type==="Organization"){try{const m=await get("user/memberships/orgs/"+encodeURIComponent(item.account.login),data.access_token);if(m.state!=="active"||m.role!=="admin")continue;}catch{continue;}}
+   if(item.account.type==="Organization"){try{await ghBudget(db,owner);const m=await get("user/memberships/orgs/"+encodeURIComponent(item.account.login),data.access_token);if(m.state!=="active"||m.role!=="admin")continue;}catch{continue;}}
    if(!["User","Organization"].includes(item.account.type))continue;
    await db.insert("github_installations",{owner_id:owner,installation_id:id(item.id),account_login:item.account.login,account_type:item.account.type,disabled_at:null},"owner_id,installation_id");count++;
   }
