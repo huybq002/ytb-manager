@@ -32,6 +32,8 @@ export function previewData(){
   {id:"v5",channel_id:"c1",external_id:"DEMO-005",title:"Chuyện kể lúc nửa đêm",published_at:ago(5),duration_seconds:960},
   {id:"v6",channel_id:"c2",external_id:"DEMO-006",title:"Animation challenge",published_at:ago(6),duration_seconds:30},
  ];
+ // Video comparison fixture only; never sent to a live account.
+ for(const [video,views,likes] of [[contents[0],12000,420],[contents[4],8500,0]] as const){for(const [metric,value] of [["views",views],["likes",likes]] as const)metrics.push({channel_id:video.channel_id,entity:"content",entity_id:video.external_id,date:ago(0).slice(0,10),metric,value,kind:"snapshot",source:"preview.snapshot",unit:"count",dimension:"",currency:""});}
  const jobs:Job[]=[{id:"j1",channel_id:"c1",status:"done",created_at:ago(.06)},{id:"j2",channel_id:"c2",status:"running",created_at:ago(.08)},{id:"j3",channel_id:"c3",status:"queued",created_at:ago(.1)},{id:"j4",channel_id:"c4",status:"failed",error:"Cần kết nối lại OAuth",created_at:ago(1)}];
  const media:Asset[]=[{id:"a1",name:"thumbnail-horror.webp",provider:"imagekit",size_bytes:214000,status:"ready",mime_type:"image/webp"},{id:"a2",name:"channel-banner.png",provider:"imagekit",size_bytes:450000,status:"ready",mime_type:"image/png"},{id:"a3",name:"report.csv",provider:"supabase",size_bytes:120000,status:"ready",mime_type:"text/csv"}];
  const costs:Cost[]=[{id:"cost1",date:ago(2).slice(0,10),amount:150000,currency:"VND",note:"Chi phí sản xuất mẫu",channel_id:"c1"}];

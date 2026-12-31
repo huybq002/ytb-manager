@@ -11,6 +11,7 @@ import Research from "./research";
 import {AIWorkspace,PlanningWorkspace} from "./assistant-workspace";
 import {SeoIntelligence} from "./seo-intelligence";
 import {LiveAudience,ReachAnalytics} from "./creator-research";
+import {VideoCompare} from "./video-compare";
 import {CreatorStudio} from "./creator-studio";
 import {csvCell,daysFrom,reportQuery,emptyOverview,type Overview,type Paged} from "./report-model";
 const nav=[["overview","Tổng quan","Quản lý"],["channels","Kênh & dự án","Quản lý"],["content","Nội dung","Quản lý"],["sources","Nguồn GitHub","Sản xuất"],["pipeline","Sản xuất","Sản xuất"],["approval","Chờ duyệt","Sản xuất"],["research","Nghiên cứu","Công cụ"],["assistant","AI & SEO","Công cụ"],["planning","Kế hoạch & KPI","Công cụ"],["analytics","Phân tích","Hiệu suất"],["revenue","Doanh thu & chi phí","Hiệu suất"],["insights","Cảnh báo","Hiệu suất"],["media","Thư viện media","Công cụ"],["imports","Nhập & xuất dữ liệu","Công cụ"],["jobs","Đồng bộ","Hệ thống"],["settings","Tài nguyên","Hệ thống"]];
@@ -94,7 +95,7 @@ export default function Dashboard({demo=false}:{demo?:boolean}){
  const filteredVideos=demo?videos.filter(v=>searchMatch(query,v.title,v.external_id,channels.find(c=>c.id===v.channel_id)?.title)):videos;
  const filteredMetrics=!rangeValid?[]:demo?rows.filter(m=>(metricFilter==="all"||m.metric===metricFilter)&&(kindFilter==="all"||m.kind===kindFilter)&&(sourceFilter==="all"||m.source===sourceFilter)&&searchMatch(query,m.metric,label[m.metric],m.source,channels.find(c=>c.id===m.channel_id)?.title)):rows;
  const scoped=["overview","channels","content","analytics","revenue","assistant","insights","jobs"].includes(page);
- const dated=["overview","content","analytics","revenue","assistant"].includes(page)&&!(page==="analytics"&&analyticsTab==="reach")&&!(page==="assistant"&&assistantTab==="studio");
+ const dated=["overview","content","analytics","revenue","assistant"].includes(page)&&!(page==="analytics"&&["reach","compare"].includes(analyticsTab))&&!(page==="assistant"&&assistantTab==="studio");
  const disabled=busy||demo;
  function navigate(key:string){setPage(key);setError("");setNotice("");setSourceFilter("all");setAnalyticsTab("summary");setAssistantTab("audit");setVideo(null);setQuery("");setSearchText("");setMetricFilter("all");setKindFilter("all");setMetricPage(0);setContentPage(0);setMobileNav(false);}
  function resetPages(){setMetricPage(0);setContentPage(0);setVideoPage(0);setVideo(null);}
@@ -164,9 +165,10 @@ export default function Dashboard({demo=false}:{demo?:boolean}){
      </>}
     </Panel>}
     {(page==="analytics"||page==="revenue")&&<>
-     {page==="analytics"&&<Tabs label="Phân tích" items={[["summary","Tổng quan"],["audience","Khán giả"],["reach","Reach & CTR"],["details","Dữ liệu chi tiết"]]} value={analyticsTab} onChange={v=>{setAnalyticsTab(v);setSourceFilter("all");setMetricPage(0);setMetricFilter("all");setKindFilter("all");setQuery("");setSearchText("");}}/>}
+     {page==="analytics"&&<Tabs label="Phân tích" items={[["summary","Tổng quan"],["audience","Khán giả"],["reach","Reach & CTR"],["compare","So sánh video"],["details","Dữ liệu chi tiết"]]} value={analyticsTab} onChange={v=>{setAnalyticsTab(v);setSourceFilter("all");setMetricPage(0);setMetricFilter("all");setKindFilter("all");setQuery("");setSearchText("");}}/>}
      {page==="analytics"&&analyticsTab==="audience"&&rangeValid&&<><AudienceBreakdowns demo={demo} request={req} channels={visible} scope={scope} previewRows={rows}/>{visible.some(c=>c.platform==="youtube"&&c.status==="connected")&&<LiveAudience key={visible.map(c=>c.id).join(",")} demo={demo} request={req} channels={visible}/>}</>}
      {page==="analytics"&&analyticsTab==="reach"&&(visible.some(c=>c.platform==="youtube"&&c.status==="connected")?<ReachAnalytics key={visible.map(c=>c.id).join(",")} demo={demo} request={req} channels={visible}/>:<Panel title="Reach & CTR"><Empty title="Chọn kênh YouTube đã kết nối" description="Báo cáo Reach YouTube không áp dụng cho kênh khác."/></Panel>)}
+     {page==="analytics"&&analyticsTab==="compare"&&<VideoCompare key={visible.map(c=>c.id).join(",")} demo={demo} request={req} channels={visible} previewContents={demo?contents:[]} previewMetrics={demo?metrics:[]}/>}
     {page==="analytics"&&analyticsTab==="summary"&&<Panel title="Xu hướng hiệu suất" description="Mỗi đường là một kênh và nguồn riêng." action={<select value={chartMetric} onChange={e=>setChartMetric(e.target.value)} aria-label="Chỉ số biểu đồ">{Object.keys(label).map(k=><option key={k} value={k}>{label[k]}</option>)}</select>}><div className="toolbar"><select aria-label="Loại biểu đồ" value={chartKind} onChange={e=>setChartKind(e.target.value as "daily"|"snapshot")}><option value="daily">Theo ngày</option><option value="snapshot">Tổng tích lũy</option></select></div><TrendChart rows={chartRows} channels={visible} metric={chartMetric} kind={chartKind}/><p className="chart-note">{demo?"Dữ liệu minh họa":`Hiển thị ${overview.seriesShown}/${overview.seriesTotal} chuỗi nguồn trên toàn khoảng ngày. Chọn một kênh hoặc nguồn để xem chi tiết.`}</p></Panel>}
      {page==="analytics"&&analyticsTab==="summary"&&<ChannelSnapshots channels={visible} rows={rangeValid?snapshotRows:[]} loading={rangeValid&&reportLoading}/>}
      {page==="revenue"&&<div className="kpis revenue-kpis">{["VND","USD","EUR"].map(currency=><KPI key={currency} name={"Chi phí · "+currency} value={fmt(costs.filter(c=>(!c.channel_id||ids.has(c.channel_id))&&c.currency===currency&&c.date>=from&&c.date<=to&&(project==="all"||c.project_id===project||!!c.channel_id&&ids.has(c.channel_id))).reduce((sum,c)=>sum+Number(c.amount),0))} detail="Theo lọc thời gian" icon="revenue" tone="green"/>)}</div>}
