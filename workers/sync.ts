@@ -1,8 +1,9 @@
-import { Db, eq } from "../src/core/db.ts";
+import {wakeSync,type SyncQueue} from "../src/core/sync-queue.ts";
+import { Db } from "../src/core/db.ts";
 import { reserve } from "../src/core/quota.ts";
 import { runJob } from "../src/core/jobs.ts";
 import type { Env } from "../src/core/types.ts";
-type Bindings={SYNC_QUEUE:{sendBatch(messages:{body:{id:string}}[]):Promise<void>}} & Env;
+type Bindings={SYNC_QUEUE:SyncQueue & {sendBatch(messages:{body:{id:string}}[]):Promise<unknown>}} & Env;
 type Batch={messages:{body:{id:string};ack():void;retry():void}[]};
 export default {
  async scheduled(_controller:unknown,env:Bindings){
@@ -15,6 +16,6 @@ export default {
   await env.SYNC_QUEUE.sendBatch(jobs.map(j=>({body:{id:j.id}})));
  },
  async queue(batch:Batch,env:Bindings){
-  for(const msg of batch.messages){try{await runJob(env,msg.body.id);msg.ack();}catch{msg.retry();}}
+  for(const msg of batch.messages){try{const next=await runJob(env,msg.body.id);if(next)await wakeSync(new Db(env),env.SYNC_QUEUE,msg.body.id,next.delaySeconds);msg.ack();}catch{msg.retry();}}
  },
 };

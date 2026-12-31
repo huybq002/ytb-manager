@@ -1,3 +1,4 @@
+import {wakeSync,type SyncQueue} from "../core/sync-queue.ts";
 import {githubApi} from "./github.ts";
 import {productionApi} from "./production.ts";
 import { Db, ApiError, eq } from "../core/db.ts";
@@ -18,7 +19,7 @@ const selectChannel="id,platform,external_id,title,avatar_url,project_id,scopes,
 const isPlatform=(v:string):v is Platform=>platforms.includes(v as Platform);
 const manualMetrics=new Set(["views","followers","likes","comments","shares","watch_minutes","avg_watch_seconds","avg_watch_percent","impressions","ctr","estimated_revenue","followers_gained","followers_lost","reach","saves","engaged_views","cpm","rpm","audience_watch_ratio","relative_retention","completion_rate","avg_watch_milliseconds"]);
 const dateOk=validDate;
-export async function handle(env:Env,r:Request,path:string[]){
+export async function handle(env:Env,r:Request,path:string[],syncQueue?:SyncQueue){
  const db=new Db(env);
  try {
   assertOrigin(env,r);
@@ -88,8 +89,8 @@ export async function handle(env:Env,r:Request,path:string[]){
     await db.insert("channels",{owner_id:owner,platform:b.platform,external_id:b.external_id,title:b.title,project_id:await ownedProject(b.project_id),status:"manual"});return json({ok:true},201);
    }
    if(id){const c=await ownedChannel(id);
-    if(method==="POST"&&action==="sync"){if(c.status!=="connected")throw new ApiError(409,"Kết nối OAuth trước");return json({job:await db.rpc("enqueue_sync",{p_channel:id})},202);}
-    if(method==="POST"&&action==="resume"){if(c.status!=="connected")throw new ApiError(409,"Kết nối OAuth trước");const job=await db.rpc("resume_sync",{p_channel:id});if(!job)throw new ApiError(409,"Không có cursor để tiếp tục");return json({job},202);}
+    if(method==="POST"&&action==="sync"){if(c.status!=="connected")throw new ApiError(409,"Kết nối OAuth trước");const job=await db.rpc<string>("enqueue_sync",{p_channel:id});if(!job)throw new ApiError(409,"Không thể tạo tác vụ đồng bộ");return json({job,dispatch:await wakeSync(db,syncQueue,job)},202);}
+    if(method==="POST"&&action==="resume"){if(c.status!=="connected")throw new ApiError(409,"Kết nối OAuth trước");const job=await db.rpc<string>("resume_sync",{p_channel:id});if(!job)throw new ApiError(409,"Không có cursor để tiếp tục");return json({job,dispatch:await wakeSync(db,syncQueue,job)},202);}
     if(method==="PATCH"){const b=await r.json();await db.patch("channels",{...own,id:eq(id)},{project_id:await ownedProject(b.project_id)});return json({ok:true});}
     if(method==="DELETE"){await db.remove("channels",{...own,id:eq(id)});return json({ok:true});}
    }
@@ -97,7 +98,7 @@ export async function handle(env:Env,r:Request,path:string[]){
   if(resource==="jobs"&&method==="GET"){
    const channels=await db.list<{id:string}>("channels",{...own,select:"id",limit:"1000"});
    const ids=channels.map(c=>c.id);if(!ids.length)return json([]);
-   return json(await db.list("sync_jobs",{channel_id:"in.("+ids.join(",")+")",select:"id,channel_id,status,attempts,pages_completed,failure_count,cursor,created_at,finished_at,error",order:"created_at.desc",limit:"100"}).then(rows=>rows.map(({cursor,...job}:any)=>({...job,can_resume:!!cursor&&["partial","failed"].includes(job.status)}))));
+   return json(await db.list("sync_jobs",{channel_id:"in.("+ids.join(",")+")",select:"id,channel_id,status,attempts,pages_completed,failure_count,cursor,created_at,started_at,available_at,finished_at,error",order:"created_at.desc",limit:"100"}).then(rows=>rows.map(({cursor,...job}:any)=>({...job,can_resume:!!cursor&&["partial","failed"].includes(job.status)}))));
   }
   if(resource==="imports"&&method==="POST"){
    const b=await r.json();const c=await ownedChannel(b.channel_id);

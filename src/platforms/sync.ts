@@ -27,7 +27,9 @@ async function youtube(db:Db,env:Env,c:Channel,access:string,cursor?:string):Pro
    out.metrics.push(...mapStats("content",v.id,v.statistics,ytMap,"youtube.data"));
   }
  }
+ let analyticsPaused=false;
  async function report(params:Record<string,string>,entity:Metric["entity"],dateFallback:string,dimension?:string) {
+  if(analyticsPaused)return;
   try {
    await reserve(db,"youtube_analytics");
    const data=await jsonFetch<Raw>("https://youtubeanalytics.googleapis.com/v2/reports?"+new URLSearchParams({ids:"channel=="+c.external_id,startDate:daysAgo(30),endDate:yesterday(),...params}),{headers:bearer(access)});
@@ -41,10 +43,11 @@ async function youtube(db:Db,env:Env,c:Channel,access:string,cursor?:string):Pro
      if(m) out.metrics.push(m);
     }
    }
-  } catch(e) {if(e instanceof ApiError&&(e.status===401||e.status===429))throw e;out.warnings.push("YouTube Analytics report unavailable: "+(e instanceof ApiError?e.status:"network"));}
+  } catch(e) {const status=e instanceof ApiError?e.status:"network";if(status===401||status===429)analyticsPaused=true;out.warnings.push("YouTube Analytics "+(status===401?"cần cấp lại quyền":status===429?"đạt giới hạn, giữ số liệu Data API":"báo cáo không khả dụng ("+status+")"));}
  }
  if(!cursor) {
-  await report({dimensions:"day",metrics:"views,engagedViews,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained,subscribersLost"},"channel",yesterday());
+  await report({dimensions:"day",metrics:"views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares,subscribersGained,subscribersLost"},"channel",yesterday());
+  await report({dimensions:"day",metrics:"engagedViews"},"channel",yesterday());
   await report({dimensions:"video",metrics:"views,estimatedMinutesWatched,averageViewDuration,averageViewPercentage,likes,comments,shares",startDate:yesterday(),maxResults:"200",sort:"-views"},"content",yesterday());
   await report({dimensions:"country",metrics:"views,estimatedMinutesWatched",sort:"-views",maxResults:"25"},"channel",yesterday(),"country");
   await report({dimensions:"deviceType",metrics:"views,estimatedMinutesWatched"},"channel",yesterday(),"deviceType");
@@ -58,20 +61,35 @@ async function youtube(db:Db,env:Env,c:Channel,access:string,cursor?:string):Pro
 }
 async function tiktok(db:Db,c:Channel,access:string,cursor?:string):Promise<SyncResult>{
  const out:SyncResult={contents:[],metrics:[],warnings:[]};
- await reserve(db,"tiktok");
- const user=await jsonFetch<Raw>("https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url,follower_count,following_count,likes_count,video_count",{headers:bearer(access)});
- if(user.error?.code==="access_token_invalid")throw new ApiError(401,"Cần cấp lại quyền TikTok");
- if(!user.data?.user) throw new ApiError(403,"TikTok user info unavailable");
+ const get=async(path:string,init:RequestInit={})=>{
+  await reserve(db,"tiktok");
+  const response=await fetch("https://open.tiktokapis.com/v2/"+path,{...init,headers:{...bearer(access),...init.headers},cache:"no-store",signal:AbortSignal.timeout(20000)});
+  const body=await response.json().catch(()=>({})) as Raw;
+  const code=body.error?.code;
+  if(code==="access_token_invalid")throw new ApiError(401,"Cần cấp lại quyền TikTok");
+  if(code==="rate_limit_exceeded"||response.status===429)throw new ApiError(429,"TikTok đạt giới hạn API");
+  if(["scope_not_authorized","scope_permission_missed"].includes(code))throw new ApiError(403,"Thiếu quyền TikTok");
+  if(!response.ok||code&&code!=="ok")throw new ApiError(response.ok?502:response.status,"TikTok API không khả dụng ("+response.status+")");
+  return body;
+ };
+ const hasStats=c.scopes.includes("user.info.stats");
+ const basic="user/info/?fields=open_id,display_name,avatar_url";
+ let user:Raw;
+ try{user=await get(basic+(hasStats?",follower_count,following_count,likes_count,video_count":""));}
+ catch(e){if(!(e instanceof ApiError)||e.status!==403||!hasStats)throw e;out.warnings.push("TikTok thiếu quyền user.info.stats");user=await get(basic);}
+ if(!hasStats)out.warnings.push("TikTok thiếu quyền user.info.stats");
+ if(!user.data?.user||user.data.user.open_id&&user.data.user.open_id!==c.external_id)throw new ApiError(403,"TikTok user info không khớp kênh");
  out.metrics.push(...mapStats("channel",c.external_id,user.data.user,ttMap,"tiktok.display"));
- await reserve(db,"tiktok");
- const d=await jsonFetch<Raw>("https://open.tiktokapis.com/v2/video/list/?fields=id,title,video_description,create_time,cover_image_url,share_url,duration,view_count,like_count,comment_count,share_count",{method:"POST",headers:{...bearer(access),"content-type":"application/json"},body:JSON.stringify({max_count:20,...(cursor?{cursor:Number(cursor)}:{})})});
- if(d.error?.code==="access_token_invalid")throw new ApiError(401,"Cần cấp lại quyền TikTok");
- if(d.error?.code&&d.error.code!=="ok") throw new ApiError(403,"TikTok video.list permission required");
+ if(!c.scopes.includes("video.list")){out.warnings.push("TikTok thiếu quyền video.list");return out;}
+ let d:Raw;
+ try{d=await get("video/list/?fields=id,title,video_description,create_time,cover_image_url,share_url,duration,view_count,like_count,comment_count,share_count",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({max_count:20,...(cursor?{cursor:Number(cursor)}:{})})});}
+ catch(e){if(e instanceof ApiError&&e.status===403){out.warnings.push("TikTok thiếu quyền video.list");return out;}throw e;}
+ if(!Array.isArray(d.data?.videos))throw new ApiError(502,"TikTok video.list không trả danh sách hợp lệ");
  for(const v of d.data?.videos||[]) {
   out.contents.push({external_id:v.id,title:v.title||v.video_description||"TikTok",url:v.share_url,thumbnail_url:v.cover_image_url,published_at:v.create_time?new Date(v.create_time*1000).toISOString():undefined,duration_seconds:v.duration,format:"video"});
   out.metrics.push(...mapStats("content",v.id,v,ttMap,"tiktok.display"));
  }
- if(d.data?.has_more&&d.data.cursor!=null) out.nextCursor=String(d.data.cursor);
+ if(d.data?.has_more){if(d.data.cursor!=null&&Number.isSafeInteger(Number(d.data.cursor)))out.nextCursor=String(d.data.cursor);else out.warnings.push("TikTok báo còn video nhưng không trả cursor hợp lệ");}
  return out;
 }
 async function facebook(db:Db,env:Env,c:Channel,access:string,cursor?:string):Promise<SyncResult>{

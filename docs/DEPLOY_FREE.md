@@ -93,3 +93,6 @@ GitHub Actions CI chạy npm test, typecheck, build. Deployment là workflow_dis
 3. OAuth mỗi platform có credentials approved, sync một kênh; kiểm tra jobs, errors, timestamps, metric sources.
 4. Upload ảnh nhỏ vào ImageKit và xóa; tùy chọn thử R2 sau khi chấp thuận.
 5. Kiểm tra Cloudflare, Supabase, ImageKit billing dashboards. Không coi Resource Monitor là hạn mức hóa đơn cứng.
+
+### Đồng bộ theo yêu cầu
+Web Worker có producer binding `SYNC_QUEUE` trỏ vào queue hiện hữu `ytb-manager-sync`. Khi bấm Đồng bộ/Tiếp tục, API xác thực quyền sở hữu kênh và ghi job vào database trước, rồi dành ngân sách 3 queue operations và gửi ID job; không gửi token. Nếu queue hoặc ngân sách không khả dụng, Cron sẽ nhận job đến hạn theo lịch 15 phút. Claim chống trùng và backoff vẫn giữ nguyên. Trang tiếp theo được gửi với delay 30 giây (tối đa 5 trang mỗi đợt, có thể Tiếp tục); Cron vẫn khôi phục khi không gửi được. UI hiển thị trạng thái và thời gian; tự cập nhật mỗi 15 giây khi có job đang chạy/chờ ở các trang liên quan. Không tạo queue mới, không cần migration mới.
