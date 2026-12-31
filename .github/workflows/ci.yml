@@ -18,3 +18,23 @@ jobs:
       - run: npm test
       - run: npm run typecheck
       - run: npm run build
+      # Test the real compiled dashboard in an isolated browser; all API writes are mocked.
+      - name: Install UI test browser
+        if: github.event_name == 'pull_request'
+        run: |
+          npm install --no-save --package-lock=false playwright@1.62.1
+          npx playwright install --with-deps chromium
+      - name: Browser smoke tests (no production credentials)
+        if: github.event_name == 'pull_request'
+        run: |
+          npm run start -- --port 3008 > /tmp/ytb-ui-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for i in {1..60}; do
+            if curl --fail --silent http://127.0.0.1:3008/preview >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:3008/preview >/dev/null
+          for test in test/analytics-layout-smoke.mjs test/creator-ui-smoke.mjs test/seo-ui-smoke.mjs test/production-ui-smoke.mjs; do
+            node "$test"
+          done
