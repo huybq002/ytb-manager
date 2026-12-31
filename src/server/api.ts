@@ -13,7 +13,7 @@ const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"cac
 const uuid=(s:unknown):s is string=>typeof s==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const selectChannel="id,platform,external_id,title,avatar_url,project_id,scopes,status,next_sync_at,last_synced_at,last_error";
 const isPlatform=(v:string):v is Platform=>platforms.includes(v as Platform);
-const manualMetrics=new Set(["views","followers","likes","comments","shares","watch_minutes","avg_watch_seconds","avg_watch_percent","impressions","ctr","estimated_revenue","followers_gained","followers_lost","reach","saves","engaged_views","cpm","rpm","audience_watch_ratio"]);
+const manualMetrics=new Set(["views","followers","likes","comments","shares","watch_minutes","avg_watch_seconds","avg_watch_percent","impressions","ctr","estimated_revenue","followers_gained","followers_lost","reach","saves","engaged_views","cpm","rpm","audience_watch_ratio","relative_retention","completion_rate","avg_watch_milliseconds"]);
 const dateOk=validDate;
 export async function handle(env:Env,r:Request,path:string[]){
  const db=new Db(env);
