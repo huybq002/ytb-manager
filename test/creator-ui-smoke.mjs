@@ -1,0 +1,65 @@
+// Optional browser fixture: npm run build && npm run start -- --port 3008
+// CHROMIUM_PATH=/path/to/chromium node test/creator-ui-smoke.mjs
+import {createRequire} from "node:module";
+import assert from "node:assert/strict";
+const {chromium}=createRequire(import.meta.url)("playwright");
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:["--no-sandbox"]});
+const base=process.env.SMOKE_URL||"http://127.0.0.1:3008";
+const cid="11111111-1111-1111-1111-111111111111",video="abc123abc12";
+const page=await browser.newPage({viewport:{width:1280,height:900}}),calls=[],errors=[];
+page.on("pageerror",e=>errors.push(e.message));
+await page.route("**/api/v2/**",async route=>{
+ const path=new URL(route.request().url()).pathname.replace("/api/v2/",""),method=route.request().method(),body=method==="POST"?route.request().postDataJSON():null;calls.push({path,method,body});
+ let data=[];
+ if(path==="auth/me")data={user:{email:"mock@example.invalid"}};
+ else if(path==="channels")data=[{id:cid,title:"Fixture Channel",platform:"youtube",external_id:"UC"+"a".repeat(22),status:"connected"}];
+ else if(path==="overview")data={series:[],snapshots:[],seriesTotal:0,seriesShown:0,snapshotsTruncated:false,contentCount:0};
+ else if(path==="research/discover")data={items:[{id:video,title:"Public Fixture",channel_title:"Other",channel_id:"UC"+"b".repeat(22),published_at:"2026-12-30",duration_seconds:120,views:0,likes:null,comments:null,url:"https://www.youtube.com/watch?v="+video,thumbnail_url:null}],source:"Fixture",notice:"Fixture results",as_of:new Date().toISOString()};
+ else if(path==="research/metadata")data={title:"Owned Fixture",description:"Fixture description",tags:"topic, sample"};
+ else if(path==="research/search-terms")data={items:[{term:"fixture keyword",views:0,watch_minutes:null}],source:"Fixture",from:"2026-12-01",to:"2026-12-30",notice:"Fixture terms"};
+ else if(path==="research/reach")data={status:"ready",items:[{date:"2026-12-30",video_id:video,impressions:0,ctr:null}],source:"Fixture",notice:"Fixture reach"};
+ else if(path==="assistant/entries"&&method==="POST")data={id:"entry",...body};
+ else if(path==="assistant/quality")data={channel:{id:cid,title:"Fixture Channel",platform:"youtube",status:"connected",has_error:false},catalog:{stored_count:0,period_count:0,undated_count:0,latest_published_at:null},coverage:[],counts:[],video_views:[],job:null,warnings:[]};
+ else if(path.startsWith("assistant/")||path==="research"||path==="contents"||path==="metrics")data={items:[],hasMore:false};
+ await route.fulfill({json:data});
+});
+try{
+ await page.goto(base+"/dashboard");
+ await page.getByRole("button",{name:"Nghiên cứu",exact:true}).click();
+ await page.getByPlaceholder("Ví dụ: truyện ma dân gian").fill("truyện ma");
+ await page.getByRole("button",{name:"Lưu từ khóa",exact:true}).first().click();
+ await page.getByText("Đã lưu vào Kế hoạch & KPI → Từ khóa.",{exact:true}).waitFor();
+ assert.equal(calls.find(x=>x.path==="assistant/entries"&&x.method==="POST").body.kind,"keyword");
+ await page.getByRole("button",{name:"Khám phá video",exact:true}).click();
+ await page.getByRole("button",{name:"Tra cứu trực tiếp",exact:true}).click();
+ await page.getByText("Public Fixture",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Ghi chú video",exact:true}).click();
+ assert.equal(await page.locator('#research-note input[name="url"]').inputValue(),"https://www.youtube.com/watch?v="+video);
+ assert.equal(await page.locator('#research-note input[name="title"]').inputValue(),"");
+ await page.getByRole("button",{name:"AI & SEO",exact:true}).click();
+ await page.getByPlaceholder("ID từ danh sách Nội dung").fill(video);
+ await page.getByRole("button",{name:"Nạp metadata thật",exact:true}).click();
+ await page.getByText("Đã nạp metadata của video được cấp quyền. Chỉ sửa bản nháp.",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("button",{name:"Lưu bản nháp",exact:true}).isEnabled(),false);
+ await page.getByPlaceholder("Nhập chủ đề muốn sản xuất").fill("test topic");
+ await page.getByRole("button",{name:"Dùng bản nháp",exact:true}).first().click();
+ await page.getByRole("button",{name:"Lưu bản nháp",exact:true}).click();
+ await page.getByText("Đã lưu bản nháp vào Kế hoạch & KPI → Báo cáo.",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Daily Ideas",exact:true}).click();
+ await page.getByRole("button",{name:"Đưa vào lịch",exact:true}).first().click();
+ await page.getByText("Đã lưu ý tưởng vào Lịch nội dung.",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Phân tích",exact:true}).click();
+ await page.getByRole("button",{name:"Đọc Analytics trực tiếp",exact:true}).click();
+ await page.getByText("fixture keyword",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Đọc báo cáo mới nhất",exact:true}).click();
+ await page.getByText("Fixture · Fixture reach",{exact:true}).waitFor();
+ assert.equal(calls.some(x=>x.path==="research/reach-enable"),false);
+ await page.setViewportSize({width:390,height:844});
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),"no horizontal overflow");
+ await page.setViewportSize({width:1280,height:900});const before=calls.length;
+ await page.goto(base+"/preview");await page.getByRole("button",{name:"Nghiên cứu",exact:true}).click();
+ await page.getByRole("button",{name:"Khám phá video",exact:true}).click();
+ assert.equal(await page.getByRole("button",{name:"Tra cứu trực tiếp",exact:true}).isEnabled(),false);
+ assert.equal(calls.length,before);assert.deepEqual(errors,[]);
+ console.log("Creator Intelligence browser fixture: research, metadata, draft, ideas, terms, reach, preview PASS");
+}finally{await browser.close()}

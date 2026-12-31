@@ -6,6 +6,7 @@ import { assertOrigin,session,login,logout } from "./auth.ts";
 import { uploadMedia,removeMedia } from "./media.ts";
 import { report,validDate } from "./reports.ts";
 import { research } from "./research.ts";
+import {creatorResearch} from "./creator-research.ts";
 import { assistant } from "./assistant.ts";
 import {issueKey,listKeys,deleteKey} from "./mcp-keys.ts";
 import {listGrants,revokeGrant} from "./mcp-oauth.ts";
@@ -42,7 +43,10 @@ export async function handle(env:Env,r:Request,path:string[]){
   }
 
   if(resource==="assistant")return json(await assistant(db,owner,r,id,action));
-  if(resource==="research")return json(await research(db,owner,r,id,action));
+  if(resource==="research"){
+   if(id&&["discover","channel","search-terms","retention-live","metadata","reach","reach-enable"].includes(id)&&!action)return json(await creatorResearch(db,env,owner,r,id));
+   return json(await research(db,owner,r,id,action));
+  }
   if(["overview","metrics","contents"].includes(resource)&&method==="GET")return json(await report(db,owner,resource,new URL(r.url).searchParams));
   if(resource==="oauth"&&isPlatform(id)&&method==="GET"){
    if(action==="start"){
@@ -117,7 +121,7 @@ export async function handle(env:Env,r:Request,path:string[]){
   }
   if(resource==="usage"&&method==="GET"){
    const usage=await db.rpc<{operations?:Record<string,number>}>("resource_usage");
-   const operations=Object.fromEntries(Object.entries(usage.operations||{}).filter(([k])=>!k.startsWith("mcp_read:")&&!k.startsWith("mcp_issue:")&&!k.startsWith("mcp_oauth_issue:")&&!k.startsWith("assistant_write:")));
+   const operations=Object.fromEntries(Object.entries(usage.operations||{}).filter(([k])=>!k.startsWith("mcp_read:")&&!k.startsWith("mcp_issue:")&&!k.startsWith("mcp_oauth_issue:")&&!k.startsWith("assistant_write:")&&!k.startsWith("creator_read:")));
    return json({...usage,operations,r2_enabled:env.ENABLE_R2==="true"});
   }
   throw new ApiError(404,"Endpoint not found");
