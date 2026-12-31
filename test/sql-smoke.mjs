@@ -4,7 +4,7 @@ import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
 const root=fileURLToPath(new URL("..",import.meta.url)),db=new PGlite();
 await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key);create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint)");
-for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql","005_ai_workspace.sql","006_seo_intelligence.sql"]){
+for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql","005_ai_workspace.sql","006_seo_intelligence.sql","007_content_pipeline.sql"]){
  const sql=await fs.readFile(root+"/supabase/migrations/"+file,"utf8");
  // gen_random_uuid is built into Postgres; managed Supabase provides pgcrypto.
  await db.exec(sql.replace("create extension if not exists pgcrypto;",""));
@@ -85,4 +85,35 @@ await assert.rejects(db.query("select * from assistant_entries"));
 await assert.rejects(db.query("select assistant_channel_insights($1,$2,$3,null,null,null,null,0)",[owner,"2026-12-01","2026-12-29"]));
 await assert.rejects(db.query("select assistant_quality($1,$2,$3,$4)",[owner,channel,"2026-12-01","2026-12-29"]));
 console.log("SQL regression: paging, count, snapshot zero, owner isolation, resume cursor and RPC grants passed");
+await db.exec("reset role");
+// Content Pipeline: DB-level ownership, exact revision, runner-only scope and immutable approval.
+const sourceId=await call("insert into content_sources(owner_id,channel_id,repository,branch,mode) values($1,$2,'huybq002/yt-len-story','main','public') returning id r",[owner,channel]);
+await assert.rejects(db.query("insert into content_sources(owner_id,channel_id,repository,branch,mode) values($1,$2,'other/repo','main','runner')",[owner,foreign]));
+const taskId=await call("insert into production_tasks(owner_id,source_id,title) values($1,$2,'Video') returning id r",[owner,sourceId]);
+await assert.rejects(db.query("insert into production_tasks(owner_id,source_id,title) values($1,$2,'Foreign')",[other,sourceId]));
+const trans=(who,revision,action,actor,sid,pkg=null,feedback="")=>call("select production_transition($1,$2,$3,$4,$5,$6,$7,$8) r",[who,taskId,revision,action,actor,sid,pkg,feedback]);
+const productionPackage={video_sha256:"f".repeat(64),title:"Video"};
+assert.equal(await trans(other,1,"submit","runner",sourceId,productionPackage),null);
+assert.equal(await trans(owner,1,"submit","runner",foreign,productionPackage),null);
+assert.equal((await trans(owner,1,"start","runner",sourceId)).status,"producing");
+assert.equal(await trans(owner,1,"submit","runner",sourceId,productionPackage),null);
+assert.equal((await trans(owner,2,"submit","runner",sourceId,productionPackage)).status,"review");
+assert.equal(await trans(owner,3,"approve","runner",sourceId),null);
+const approved=await trans(owner,3,"approve","human",null);
+assert.equal(approved.status,"approved");assert.equal(approved.revision,4);
+assert.equal(await trans(owner,4,"submit","runner",sourceId,productionPackage),null);
+assert.deepEqual(await call("select snapshot r from production_events where task_id=$1 and action='approve'",[taskId]),productionPackage);
+assert.equal((await trans(owner,4,"changes","human",null,null,"Fix caption")).status,"changes_requested");
+assert.equal((await trans(owner,5,"submit","runner",sourceId,productionPackage)).status,"review");
+const pkey="1".repeat(64);
+assert.equal((await db.query("select * from issue_production_key($1,$2,$3,'runner')",[other,sourceId,pkey])).rows.length,0);
+assert.equal((await db.query("select * from issue_production_key($1,$2,$3,'runner')",[owner,sourceId,pkey])).rows.length,1);
+assert.equal((await db.query("select * from consume_production_key($1)",[pkey])).rows[0].source_id,sourceId);
+await db.query("delete from mcp_keys where token_hash=$1",[pkey]);
+assert.equal((await db.query("select * from consume_production_key($1)",[pkey])).rows.length,0);
+await db.exec("set role authenticated");
+await assert.rejects(db.query("select * from production_tasks"));
+await assert.rejects(db.query("select * from production_key_sources"));
+await db.exec("reset role");
+console.log("Production pipeline SQL regression passed");
 await db.close();

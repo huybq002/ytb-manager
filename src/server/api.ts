@@ -1,3 +1,4 @@
+import {productionApi} from "./production.ts";
 import { Db, ApiError, eq } from "../core/db.ts";
 import { type Env, type Platform, platforms, type Channel, day } from "../core/types.ts";
 import { seal,digest } from "../core/crypto.ts";
@@ -42,6 +43,7 @@ export async function handle(env:Env,r:Request,path:string[]){
    if(method==="DELETE"&&uuid(id)){await deleteKey(db,owner,id);return json({ok:true});}
   }
 
+  if(resource==="production")return json(await productionApi(db,owner,r,id,action,path[3]));
   if(resource==="assistant")return json(await assistant(db,owner,r,id,action));
   if(resource==="research"){
    if(id&&["discover","channel","search-terms","retention-live","metadata","reach","reach-enable"].includes(id)&&!action)return json(await creatorResearch(db,env,owner,r,id));
@@ -121,7 +123,7 @@ export async function handle(env:Env,r:Request,path:string[]){
   }
   if(resource==="usage"&&method==="GET"){
    const usage=await db.rpc<{operations?:Record<string,number>}>("resource_usage");
-   const operations=Object.fromEntries(Object.entries(usage.operations||{}).filter(([k])=>!k.startsWith("mcp_read:")&&!k.startsWith("mcp_issue:")&&!k.startsWith("mcp_oauth_issue:")&&!k.startsWith("assistant_write:")&&!k.startsWith("creator_read:")));
+   const operations=Object.fromEntries(Object.entries(usage.operations||{}).filter(([k])=>!k.startsWith("mcp_read:")&&!k.startsWith("mcp_issue:")&&!k.startsWith("mcp_oauth_issue:")&&!k.startsWith("assistant_write:")&&!k.startsWith("creator_read:")&&!k.startsWith("production_write:")&&!k.startsWith("production_github:")));
    return json({...usage,operations,r2_enabled:env.ENABLE_R2==="true"});
   }
   throw new ApiError(404,"Endpoint not found");
