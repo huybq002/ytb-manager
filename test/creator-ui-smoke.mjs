@@ -82,6 +82,10 @@ try{
  assert.equal(await page.getByRole("row").filter({hasText:"Lượt thích"}).getByRole("cell").last().textContent(),"—");
  const reads=calls.filter(x=>x.path==="metrics"&&x.query.entity==="content");
  assert.equal(reads.length,2);assert.ok(reads.every(x=>x.method==="GET"&&x.query.channel===cid&&x.query.from==="2026-12-30"&&x.query.to==="2026-12-30"&&x.query.kind==="snapshot"));
+ await page.getByRole("button",{name:"Xem xu hướng Video A",exact:true}).click();
+ await page.getByLabel("Biểu đồ dữ liệu gốc").waitFor();
+ assert.equal(await page.locator(".growth-row").count(),7);
+ assert.equal(calls.filter(x=>x.path==="metrics"&&x.query.metric==="views").at(-1).query.from,"2026-12-24");
  await page.setViewportSize({width:390,height:844});
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),"no horizontal overflow");
  await page.setViewportSize({width:1280,height:900});const before=calls.length;

@@ -102,7 +102,7 @@ test("reach reads existing job and CSV only within capped provider calls",async(
   assert.equal(u.hostname,"youtubereporting.googleapis.com");assert.notEqual(init.method,"POST");calls.push(u.pathname);
   if(u.pathname==="/v1/jobs")return Response.json({jobs:[{id:"job1",reportTypeId:"channel_reach_basic_a1"}]});
   if(u.pathname.endsWith("/reports"))return Response.json({reports:[{id:"report1",startTime:"2026-12-29T00:00:00Z",endTime:"2026-12-30T00:00:00Z",downloadUrl:"https://youtubereporting.googleapis.com/v1/media/report1?alt=media"}]});
-  assert.equal(init.redirect,"error");return new Response("date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr\n20261229,"+yt+","+video+",0,0");
+  assert.equal(init.redirect,"manual");return new Response("date,channel_id,video_id,video_thumbnail_impressions,video_thumbnail_impressions_ctr\n20261229,"+yt+","+video+",0,0");
  });
  const r=await creatorResearch(db,env,owner,req("reach",{channel_id:cid}),"reach") as unknown as {status:string;items:{impressions:number;ctr:number}[]};
  assert.equal(r.status,"ready");assert.equal(r.items[0].impressions,0);assert.equal(r.items[0].ctr,0);assert.equal(calls.length,3);
@@ -120,4 +120,26 @@ test("reach enable explicit confirmation, no duplicate jobs, never auto-create o
  const read=await creatorResearch(db,env,owner,req("reach",{channel_id:cid}),"reach") as {status:string};assert.equal(read.status,"not_configured");assert.equal(created,0);
  const enable=await creatorResearch(db,env,owner,req("reach-enable",{channel_id:cid,confirm:true}),"reach-enable") as {status:string};assert.equal(enable.status,"pending");assert.equal(created,1);
  existing=true;await creatorResearch(db,env,owner,req("reach-enable",{channel_id:cid,confirm:true}),"reach-enable");assert.equal(created,1);
+});
+
+test("reach network and forbidden responses are sanitized, no token exposure",async(t)=>{
+ const c=await channel();let forbidden=false;
+ t.mock.method(globalThis,"fetch",async(input:string)=>{
+  const u=new URL(input);if(u.pathname.endsWith("/channels"))return Response.json([c]);if(u.pathname.endsWith("/reserve_budget"))return Response.json(true);
+  if(forbidden)return new Response("private token", {status:403});throw new Error("private token");
+ });
+ await assert.rejects(creatorResearch(db,env,owner,req("reach",{channel_id:cid}),"reach"),(e:Error)=>e.message.includes("danh sách job")&&!e.message.includes("private token"));
+ forbidden=true;
+ await assert.rejects(creatorResearch(db,env,owner,req("reach",{channel_id:cid}),"reach"),(e:Error)=>e.message.includes("Google từ chối quyền")&&!e.message.includes("private token"));
+});
+test("reach refuses external redirect and never sends authorization to another host",async(t)=>{
+ const c=await channel();
+ t.mock.method(globalThis,"fetch",async(input:string)=>{
+  const u=new URL(input);if(u.pathname.endsWith("/channels"))return Response.json([c]);if(u.pathname.endsWith("/reserve_budget"))return Response.json(true);
+  assert.equal(u.hostname,"youtubereporting.googleapis.com");
+  if(u.pathname==="/v1/jobs")return Response.json({jobs:[{id:"job1",reportTypeId:"channel_reach_basic_a1"}]});
+  if(u.pathname.endsWith("/reports"))return Response.json({reports:[{id:"report1",startTime:"2026-12-29T00:00:00Z",endTime:"2026-12-30T00:00:00Z",downloadUrl:"https://youtubereporting.googleapis.com/v1/media/report1"}]});
+  assert.equal(u.searchParams.get("alt"),"media");return new Response(null,{status:302,headers:{location:"https://evil.example/private"}});
+ });
+ await assert.rejects(creatorResearch(db,env,owner,req("reach",{channel_id:cid}),"reach"),(e:Error)=>e.message.includes("ngoài endpoint"));
 });

@@ -88,7 +88,8 @@ export async function creatorResearch(db:Db,env:Env,owner:string,r:Request,mode:
  // Explicit user action only, separate per-owner cap; no public data stored or background polling.
  if(!await db.rpc<boolean>("reserve_budget",{p_key:"creator_read:"+owner,p_amount:1,p_limit:20}))throw new ApiError(429,"Đã đạt 20 lượt nghiên cứu/ngày");
  if(discovery&&!await db.rpc<boolean>("reserve_budget",{p_key:"creator_search",p_amount:1,p_limit:40}))throw new ApiError(429,"Đã đạt ngân sách khám phá video trong ngày");
- const accessToken=await token(),headers={authorization:"Bearer "+accessToken};
+ const reachMode=mode==="reach"||mode==="reach-enable";
+ const accessToken=await token().catch(e=>{if(reachMode&&!(e instanceof ApiError&&e.status===409))throw new ApiError(502,"Reporting API · OAuth: không làm mới được phiên Google; kiểm tra kết nối YouTube.");throw e}),headers={authorization:"Bearer "+accessToken};
  if(mode==="reach"||mode==="reach-enable"){if(!c.scopes?.some(s=>s.endsWith("/yt-analytics.readonly")))throw new ApiError(403,"Kênh cần quyền YouTube Analytics chỉ đọc");return reachReport(db,accessToken,c.external_id,mode,mode==="reach"?b.video||undefined:undefined);}
  async function get(path:string,params:Record<string,string>,budget:"youtube_data"|"youtube_search"|"youtube_analytics"){
   await reserve(db,budget);

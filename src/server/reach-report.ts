@@ -4,53 +4,53 @@ const typeId="channel_reach_basic_a1";
 const base="https://youtubereporting.googleapis.com/v1/";
 const reportId=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
 type Raw=Record<string,any>;
-export type ReachRow={date:string;video_id:string;impressions:number|null;ctr:number|null};
-const number=(v:string|undefined)=>v!==undefined&&v.trim()!==""&&/^\d+(?:\.\d+)?$/.test(v.trim())&&Number.isFinite(Number(v))?Number(v):null;
-// Exact header mapping; quotes are decoded, not interpreted as formulas. No raw CSV is persisted.
-function csvRow(line:string){
- const out:string[]=[];let value="",quoted=false;
- for(let i=0;i<line.length;i++){const c=line[i];
-  if(c==='"'){if(quoted&&line[i+1]==='"'){value+='"';i++;}else quoted=!quoted;}
-  else if(c===","&&!quoted){out.push(value);value="";}else value+=c;
- }
- if(quoted)throw new ApiError(502,"Reporting CSV không hợp lệ");
- out.push(value);return out;
-}
+import {parseReachCsv as parseCsv} from "../core/reach-csv.ts";
+export type {ReachRow} from "../core/reach-csv.ts";
 export function parseReachCsv(csv:string,channel:string,video?:string){
- const lines=csv.replace(/^\uFEFF/,"").split(/\r?\n/);const header=csvRow(lines.shift()||"");
- const fields=["date","channel_id","video_id","video_thumbnail_impressions","video_thumbnail_impressions_ctr"];
- if(fields.some(f=>!header.includes(f)))throw new ApiError(502,"Báo cáo không có cột reach chính thức");
- const indices=fields.map(f=>header.indexOf(f));const items:ReachRow[]=[];let truncated=false;
- for(const line of lines){if(!line.trim())continue;const r=csvRow(line),[date,c,v,impressions,ctr]=indices.map(i=>r[i]);
-  if(c!==channel||!v||!/^[A-Za-z0-9_-]{11}$/.test(v)||video&&v!==video)continue;
-  if(!/^\d{8}$|^\d{4}-\d{2}-\d{2}$/.test(date||""))continue;
-  if(items.length>=200){truncated=true;break;}
-  items.push({date:date.length===8?date.slice(0,4)+"-"+date.slice(4,6)+"-"+date.slice(6):date,video_id:v,impressions:number(impressions),ctr:number(ctr)});
- }
- return {items,truncated};
+ try{return parseCsv(csv,channel,video)}catch(e){throw new ApiError(502,e instanceof Error?e.message:"CSV không hợp lệ")}
 }
 export function safeReportUrl(value:unknown){
  if(typeof value!=="string")throw new ApiError(502,"Báo cáo chưa có URL tải");
  let url:URL;try{url=new URL(value)}catch{throw new ApiError(502,"URL báo cáo không hợp lệ")}
  if(url.protocol!=="https:"||url.hostname!=="youtubereporting.googleapis.com"||url.port||url.username||url.password||!url.pathname.startsWith("/v1/media/"))throw new ApiError(502,"URL báo cáo ngoài endpoint cho phép");
- return url.href;
+ url.searchParams.set("alt","media");return url.href;
 }
-async function boundedText(url:string,headers:Record<string,string>){
- const r=await fetch(url,{headers,redirect:"error",cache:"no-store",signal:AbortSignal.timeout(20000)});
- if(!r.ok)throw new ApiError(r.status===401?409:r.status,"Reporting download returned "+r.status);
- if(!r.body)throw new ApiError(502,"Báo cáo trống");
+// Never expose provider payloads, redirect locations, tokens, or exception text.
+function providerFailure(stage:string,status?:number):ApiError{
+ const prefix="Reporting API · "+stage+": ";
+ if(status===401)return new ApiError(409,prefix+"phiên OAuth hết hạn; kết nối lại YouTube.");
+ if(status===403)return new ApiError(403,prefix+"Google từ chối quyền; kiểm tra Reporting API đã bật trong đúng project OAuth và quyền Analytics.");
+ if(status===429)return new ApiError(429,prefix+"Google giới hạn quota; thử lại sau.");
+ if(status===404)return new ApiError(409,prefix+"job hoặc file không còn tồn tại; đọc danh sách mới.");
+ return new ApiError(502,prefix+(status?"Google trả HTTP "+status+".":"Kết nối hoặc dữ liệu phản hồi không hợp lệ.")+" Có thể đọc CSV chính thức tại đây.");
+}
+async function boundedText(db:Db,url:string,headers:Record<string,string>){
+ let r:Response;
+ for(let i=0;;i++){
+  try{r=await fetch(url,{headers,redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(20000)});}
+  catch{throw providerFailure("tải CSV");}
+  if(r.status<300||r.status>=400)break;
+  const location=r.headers.get("location");
+  if(i>=1||!location)throw new ApiError(502,"Reporting API · tải CSV: chuyển hướng không hợp lệ.");
+  try{url=safeReportUrl(new URL(location,url).href)}catch{throw new ApiError(502,"Reporting API · tải CSV: Google chuyển hướng ngoài endpoint cho phép; dùng CSV chính thức tại đây.")}
+  await reserve(db,"youtube_analytics");
+ }
+ if(!r.ok)throw providerFailure("tải CSV",r.status);
+ if(!r.body)throw new ApiError(502,"Reporting API · tải CSV: không có nội dung.");
  const reader=r.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let total=0,text="";
- try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>256*1024){await reader.cancel();throw new ApiError(413,"Báo cáo vượt 256 KiB; dùng CSV được phép trong Nhập & xuất dữ liệu.");}text+=decoder.decode(value,{stream:true});}return text+decoder.decode();}
+ try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>256*1024){await reader.cancel();throw new ApiError(413,"Báo cáo vượt 256 KiB; dùng CSV được phép tại đây.");}text+=decoder.decode(value,{stream:true});}return text+decoder.decode();}
+ catch(e){if(e instanceof ApiError)throw e;throw providerFailure("đọc CSV");}
  finally{reader.releaseLock()}
 }
 export async function reachReport(db:Db,accessToken:string,channel:string,mode:"reach"|"reach-enable",video?:string){
  const headers={authorization:"Bearer "+accessToken};
  async function get(path:string,params:Record<string,string>={},body?:object){
-  await reserve(db,"youtube_analytics");try{return await jsonFetch<Raw>(base+path+"?"+new URLSearchParams(params),{headers:{...headers,...(body?{"content-type":"application/json"}:{})},...(body?{method:"POST",body:JSON.stringify(body)}:{})});}
-  catch(e){if(e instanceof ApiError&&e.status===401)throw new ApiError(409,"Cần kết nối lại YouTube");throw e;}
+  await reserve(db,"youtube_analytics");try{const data=await jsonFetch<Raw>(base+path+"?"+new URLSearchParams(params),{redirect:"error",headers:{...headers,...(body?{"content-type":"application/json"}:{})},...(body?{method:"POST",body:JSON.stringify(body)}:{})});if(!data||typeof data!=="object"||Array.isArray(data))throw new Error("Invalid response");return data;}
+  catch(e){throw providerFailure(path==="jobs"?(body?"tạo job":"danh sách job"):path==="reportTypes"?"loại báo cáo":"danh sách file",e instanceof ApiError?e.status:undefined);}
  }
- const list=await get("jobs",{pageSize:"50"});
- const job=(list.jobs||[]).find((j:Raw)=>j.reportTypeId===typeId&&reportId(j.id)&&(!j.expireTime||Date.parse(j.expireTime)>Date.now()));
+ let list:Raw={},job:Raw|undefined,token="";
+ for(let i=0;i<3;i++){list=await get("jobs",{pageSize:"50",...(token?{pageToken:token}:{})});job=(Array.isArray(list.jobs)?list.jobs:[]).find((j:Raw)=>j&&j.reportTypeId===typeId&&reportId(j.id)&&(!j.expireTime||Date.parse(j.expireTime)>Date.now()));if(job||!list.nextPageToken)break;token=String(list.nextPageToken);}
+
  const common={source:"YouTube Reporting API",as_of:new Date().toISOString()};
  if(!job){
   if(list.nextPageToken)throw new ApiError(409,"Danh sách job quá lớn; kiểm tra job reach trên Google trước khi tiếp tục.");
@@ -64,10 +64,13 @@ export async function reachReport(db:Db,accessToken:string,channel:string,mode:"
   return {...common,status:"pending",items:[],notice:"Đã yêu cầu tạo báo cáo. YouTube thường cung cấp báo cáo đầu tiên trong 24 giờ."};
  }
  if(mode==="reach-enable")return {...common,status:"configured",items:[],notice:"Job reach đã có, không tạo trùng. Bấm Đọc báo cáo mới nhất."};
- const reports=await get("jobs/"+encodeURIComponent(job.id)+"/reports",{pageSize:"20",startTimeAtOrAfter:new Date(Date.now()-30*86400000).toISOString()});
- const latest=(reports.reports||[]).filter((x:Raw)=>reportId(x.id)&&typeof x.startTime==="string"&&typeof x.endTime==="string"&&Number.isFinite(Date.parse(x.startTime))&&Number.isFinite(Date.parse(x.endTime))).sort((a:Raw,b:Raw)=>Date.parse(b.endTime)-Date.parse(a.endTime)||Date.parse(b.createTime||"")-Date.parse(a.createTime||""))[0];
+ let reports:Raw={},all:Raw[]=[],pageToken="";
+ const from=new Date(Date.now()-30*86400000).toISOString();
+ for(let i=0;i<3;i++){reports=await get("jobs/"+encodeURIComponent(job.id)+"/reports",{pageSize:"20",startTimeAtOrAfter:from,...(pageToken?{pageToken}:{})});all.push(...(Array.isArray(reports.reports)?reports.reports:[]));if(!reports.nextPageToken)break;pageToken=String(reports.nextPageToken);}
+ const latest=all.filter((x:Raw)=>x&&reportId(x.id)&&typeof x.startTime==="string"&&typeof x.endTime==="string"&&Number.isFinite(Date.parse(x.startTime))&&Number.isFinite(Date.parse(x.endTime))).sort((a:Raw,b:Raw)=>Date.parse(b.endTime)-Date.parse(a.endTime)||Date.parse(b.createTime||"")-Date.parse(a.createTime||""))[0];
+ if(!latest&&reports.nextPageToken)throw new ApiError(409,"Danh sách file vượt giới hạn; không thể xác nhận báo cáo mới nhất.");
  if(!latest)return {...common,status:"pending",items:[],notice:"Chưa có báo cáo trong 30 ngày gần đây. Không suy ra impressions/CTR bằng 0."};
  const url=safeReportUrl(latest.downloadUrl);await reserve(db,"youtube_analytics");
- const parsed=parseReachCsv(await boundedText(url,headers),channel,video);
- return {...common,status:"ready",...parsed,from:latest.startTime,to:latest.endTime,notice:"Ngày theo báo cáo gốc; CTR giữ nguyên giá trị CSV (không chuyển đổi hoặc cộng các tỷ lệ). Tối đa 200 dòng từ báo cáo mới nhất trong trang 20 báo cáo."};
+ const parsed=parseReachCsv(await boundedText(db,url,headers),channel,video);
+ return {...common,status:"ready",...parsed,from:latest.startTime,to:latest.endTime,notice:"Ngày theo báo cáo gốc; CTR giữ nguyên giá trị CSV (không chuyển đổi hoặc cộng các tỷ lệ). Tối đa 200 dòng từ báo cáo mới nhất trong tối đa 60 file được liệt kê."};
 }
