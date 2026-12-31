@@ -15,14 +15,14 @@ export default function McpSettings({request}:{request:Requester}){
   catch(e){setError(e instanceof Error?e.message:"Không thể tạo khóa");}finally{setBusy(false);}
  }
  async function revoke(id:string){
-  if(!window.confirm("Thu hồi khóa này? AI đang sử dụng khóa sẽ mất quyền đọc dữ liệu."))return;
+  if(!window.confirm("Thu hồi khóa này? AI đang sử dụng khóa sẽ mất quyền tương ứng."))return;
   setBusy(true);setError("");setSecret("");
   try{await request("mcp-keys/"+id,{method:"DELETE"});await load();}
   catch(e){setError(e instanceof Error?e.message:"Không thể thu hồi khóa");}finally{setBusy(false);}
  }
  const endpoint=origin+"/api/mcp";
  return <section className="panel mcp-settings">
-  <div className="panel-heading"><div><h2>Kết nối AI · MCP</h2><p>Codex, Claude Code và ChatGPT đọc dữ liệu đã đồng bộ. Không cho phép chỉnh sửa, đăng video hoặc kích hoạt đồng bộ.</p></div><span className="status connected"><i/>Chỉ đọc</span></div>
+  <div className="panel-heading"><div><h2>Kết nối AI · MCP</h2><p>Khóa Analytics và OAuth vẫn chỉ đọc. Khóa Runner tạo từ Nguồn GitHub chỉ ghi bản nháp của một nguồn. Không khóa nào được duyệt, đăng hoặc xóa video.</p></div><span className="status connected"><i/>Analytics chỉ đọc</span></div>
   <p className="mcp-notice">Chỉ cấp khóa cho ứng dụng AI mà bạn tin tưởng; dữ liệu kênh có thể được gửi đến nhà cung cấp AI khi sử dụng. Khóa hết hạn sau 30 ngày, tối đa 5 khóa hoạt động, 200 yêu cầu/ngày/tài khoản.</p>
   {error&&<p role="alert" className="mcp-error">{error} · Kiểm tra đăng nhập và migration 003.</p>}
   <form className="mcp-inline" onSubmit={create}><label>Tên khóa<input required maxLength={80} value={label} onChange={e=>setLabel(e.target.value)} placeholder="Codex hoặc Claude Code"/></label><button className="primary" disabled={busy||!loaded||!label.trim()}>Tạo khóa</button></form>

@@ -65,3 +65,6 @@ Xem [docs/SEO_INTELLIGENCE.md](docs/SEO_INTELLIGENCE.md) cho Data Quality Monito
 
 ## Creator Intelligence
 Xem [docs/CREATOR_INTELLIGENCE.md](docs/CREATOR_INTELLIGENCE.md): mở rộng dashboard hiện có với nghiên cứu video/từ khóa/đối thủ, Creator Studio, thumbnail A/B, Search Terms, retention và Reach Reporting, MCP 10 công cụ. Không thêm migration hoặc dịch vụ trả phí; Reporting API cần bật và chỉ tạo reporting job khi người dùng xác nhận.
+
+## Content Automation 3.0 Alpha
+See [Content Pipeline](docs/CONTENT_PIPELINE.md) for source-linked GitHub imports, versioned production, isolated MCP Runner keys and human Approval Center. Apply migration 007 only after reviewing migrations 001–006. Publishing and automated cleanup are not implemented in this phase.

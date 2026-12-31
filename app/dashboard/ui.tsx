@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import { chartSeries,fmt,names,type Channel,type Metric } from "./model";
 const paths:Record<string,ReactNode>={
+ sources:<><path d="M6 3v13M6 7h8a4 4 0 0 1 4 4v5"/><circle cx="6" cy="4" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/></>,
+ pipeline:<><rect x="3" y="3" width="4" height="18" rx="1"/><rect x="10" y="3" width="4" height="11" rx="1"/><rect x="17" y="3" width="4" height="15" rx="1"/></>,
+ approval:<><rect x="5" y="3" width="14" height="18" rx="2"/><path d="m8 12 3 3 5-6"/></>,
  research:<><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M4 20h8"/></>,
  overview:<><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
  channels:<><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></>,
