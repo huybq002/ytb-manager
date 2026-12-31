@@ -26,7 +26,7 @@ export async function githubPreview(db:Db,env:Env,owner:string,source:Source,tas
   upstream=await ghFetch("repos/"+repo+"/contents/"+encodedPath(m.path)+"?ref="+m.sha,token,{headers},"application/vnd.github.raw+json");
  }else{
   // Public fallback for legacy Runner packages; no credentials and fixed GitHub host/commit.
-  try{upstream=await fetch("https://raw.githubusercontent.com/"+repo+"/"+m.sha+"/"+encodedPath(m.path),{headers,redirect:"error"});}catch{throw new ApiError(502,"Không đọc được video GitHub");}
+  try{upstream=await fetch("https://raw.githubusercontent.com/"+repo+"/"+m.sha+"/"+encodedPath(m.path),{headers,cache:"no-store",redirect:"manual",signal:AbortSignal.timeout(15000)});}catch{throw new ApiError(502,"Không đọc được video GitHub");}
   if(!upstream.ok)throw new ApiError(upstream.status===404?404:502,"Không tìm thấy file GitHub; kết nối GitHub App cho repo riêng tư");
  }
  const length=Number(upstream.headers.get("content-length")),contentRange=upstream.headers.get("content-range");

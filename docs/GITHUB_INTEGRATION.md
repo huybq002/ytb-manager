@@ -13,3 +13,6 @@ On [TEST] Chuyện Len, link existing source to account huybq002; verify GitHub 
 
 ## Public repositories without GitHub App
 Nguồn GitHub → Repository công khai: nhập login, tìm và chọn repo; hoặc nhập owner/repo/URL GitHub và bấm Kiểm tra repo & nhánh mặc định. Đây là GET public API, không cấp quyền hay lưu token. Chọn kênh đích và thư mục trước khi lưu nguồn. GitHub App chỉ cần cho repo private và tài khoản được cấp quyền. GitHub áp dụng hạn mức anonymous trên IP; app có quota riêng và sẽ dừng khi giới hạn. Không mở rộng quyền, không bật billing để vượt quota.
+
+## Production diagnostics and read-only preview
+GitHub API requests are explicit no-store and refuse redirects, including OAuth code exchange. The callback uses form encoding, consumes state once, budgets the exchange and each identity/installation request, and never retries a POST or exposes upstream errors, tokens, keys or redirect targets. If the exchange fails, start a new flow from Nguồn GitHub; do not refresh the callback. GitHub App selection is restricted to installations owned by the verified identity (or verified org admin). After success, the dashboard automatically shows Nguồn GitHub. Use Duyệt trước on a public or authorized repository to inspect its files without linking a channel or creating a source; private tokens are scoped to the selected repo.
