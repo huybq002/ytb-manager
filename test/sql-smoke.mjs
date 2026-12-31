@@ -4,7 +4,7 @@ import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
 const root=fileURLToPath(new URL("..",import.meta.url)),db=new PGlite();
 await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key);create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint)");
-for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql","005_ai_workspace.sql","006_seo_intelligence.sql","007_content_pipeline.sql"]){
+for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql","005_ai_workspace.sql","006_seo_intelligence.sql","007_content_pipeline.sql","008_github_integration.sql"]){
  const sql=await fs.readFile(root+"/supabase/migrations/"+file,"utf8");
  // gen_random_uuid is built into Postgres; managed Supabase provides pgcrypto.
  await db.exec(sql.replace("create extension if not exists pgcrypto;",""));
@@ -116,4 +116,19 @@ await assert.rejects(db.query("select * from production_tasks"));
 await assert.rejects(db.query("select * from production_key_sources"));
 await db.exec("reset role");
 console.log("Production pipeline SQL regression passed");
+// GitHub ownership/one-time state, disabled links preserve task data.
+await db.query("insert into github_connect_states values ('state',$1,now()+interval '5 minutes')",[owner]);
+assert.equal(await call("select consume_github_connect($1,'state') r",[other]),false);
+assert.equal(await call("select consume_github_connect($1,'state') r",[owner]),true);
+assert.equal(await call("select consume_github_connect($1,'state') r",[owner]),false);
+const accountId=(await db.query("insert into github_installations(owner_id,installation_id,account_login,account_type) values ($1,'123','test','User') returning id",[owner])).rows[0].id;
+await assert.rejects(db.query("insert into content_sources(owner_id,channel_id,repository,branch,mode,github_installation_id) values ($1,$2,'test/x','main','github',$3)",[other,foreign,accountId]));
+const githubSource=(await db.query("insert into content_sources(owner_id,channel_id,repository,branch,mode,github_installation_id) values ($1,$2,'test/x','main','github',$3) returning id",[owner,channel,accountId])).rows[0].id;
+await db.query("insert into production_tasks(owner_id,source_id,title) values ($1,$2,'Preserve')",[owner,githubSource]);
+await db.query("update github_installations set disabled_at=now() where id=$1",[accountId]);
+assert.equal((await db.query("select count(*)::int n from production_tasks where source_id=$1",[githubSource])).rows[0].n,1);
+await db.exec("set role authenticated");
+await assert.rejects(db.query("select * from github_installations"));
+await db.exec("reset role");
+console.log("GitHub migration ownership/state/retention smoke passed");
 await db.close();

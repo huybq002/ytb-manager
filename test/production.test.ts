@@ -34,7 +34,7 @@ test("Runner token can only see its source and cannot approve or use Analytics",
   assert.ok(u.pathname.endsWith("/content_sources"));assert.equal(u.searchParams.get("owner_id"),"eq.owner");assert.equal(u.searchParams.get("id"),"eq."+id);return Response.json([source]);
  });
  const req=(name:string,args:unknown)=>new Request(env.APP_URL+"/api/mcp",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer ytbp_"+"a".repeat(64)},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name,arguments:args}})});
- assert.equal(productionTools.length,5);
+ assert.equal(productionTools.length,8);
  for(const name of ["approve","list_channels","delete_video"])assert.equal((await (await handleMcp(env,req(name,{}))).json()).result.isError,true);
  assert.equal((await (await handleMcp(env,req("get_content_source",{}))).json()).result.isError,false);
 });

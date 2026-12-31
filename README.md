@@ -68,3 +68,6 @@ Xem [docs/CREATOR_INTELLIGENCE.md](docs/CREATOR_INTELLIGENCE.md): mở rộng da
 
 ## Content Automation 3.0 Alpha
 See [Content Pipeline](docs/CONTENT_PIPELINE.md) for source-linked GitHub imports, versioned production, isolated MCP Runner keys and human Approval Center. Apply migration 007 only after reviewing migrations 001–006. Publishing and automated cleanup are not implemented in this phase.
+
+## GitHub Integration P0
+See [GitHub Integration](docs/GITHUB_INTEGRATION.md). Migration 008 and GitHub App setup are required before deployment.

@@ -1,3 +1,4 @@
+import {githubApi} from "./github.ts";
 import {productionApi} from "./production.ts";
 import { Db, ApiError, eq } from "../core/db.ts";
 import { type Env, type Platform, platforms, type Channel, day } from "../core/types.ts";
@@ -43,7 +44,8 @@ export async function handle(env:Env,r:Request,path:string[]){
    if(method==="DELETE"&&uuid(id)){await deleteKey(db,owner,id);return json({ok:true});}
   }
 
-  if(resource==="production")return json(await productionApi(db,owner,r,id,action,path[3]));
+  if(resource==="github"){const value=await githubApi(db,env,owner,r,id,action);return value instanceof Response?value:json(value);}
+  if(resource==="production"){const value=await productionApi(db,owner,r,id,action,path[3],env);return value instanceof Response?value:json(value);}
   if(resource==="assistant")return json(await assistant(db,owner,r,id,action));
   if(resource==="research"){
    if(id&&["discover","channel","search-terms","retention-live","metadata","reach","reach-enable"].includes(id)&&!action)return json(await creatorResearch(db,env,owner,r,id));

@@ -14,6 +14,7 @@ await page.route("**/api/v2/**",async route=>{
  const path=new URL(route.request().url()).pathname.replace("/api/v2/",""),method=route.request().method(),body=method==="POST"?route.request().postDataJSON():null;calls.push({path,method,body});
  let data=[];
  if(path==="auth/me")data={user:{email:"mock@example.invalid"}};
+ else if(path==="github")data={configured:true,accounts:[{id:sid,account_login:"huybq002",account_type:"User"}]};
  else if(path==="channels")data=[{id,title:"Fixture channel",platform:"youtube",external_id:"UC"+"a".repeat(22),status:"connected"}];
  else if(path==="overview")data={series:[],snapshots:[],seriesTotal:0,seriesShown:0,snapshotsTruncated:false,contentCount:0};
  else if(path==="production/sources")data=[src];
@@ -32,6 +33,8 @@ try{
  await page.getByRole("heading",{name:"Fixture video",exact:true}).waitFor();
  await page.getByRole("button",{name:"Chờ duyệt",exact:true}).click();
  await page.getByRole("button",{name:/Fixture video/}).click();
+ await page.getByRole("button",{name:"Xem video từ GitHub",exact:true}).click();
+ assert.match(await page.locator("video").getAttribute("src"),/\/video\?revision=3$/);
  const approve=page.getByRole("button",{name:"Phê duyệt (chưa đăng)",exact:true});
  assert.equal(await approve.isEnabled(),false);
  await page.getByLabel("SHA-256 đã kiểm tra",{exact:true}).fill(hash);
