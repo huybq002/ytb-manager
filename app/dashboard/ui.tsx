@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import {useState,type ReactNode} from "react";
 import {sourceName,unitName} from "./analytics-model";
 import { chartSeries,fmt,names,type Channel,type Metric } from "./model";
 const paths:Record<string,ReactNode>={
@@ -27,6 +27,7 @@ export function Empty({icon="analytics",title,description,children}:{icon?:strin
 export function Avatar({channel}:{channel:Channel}){return <div className={"channel-avatar "+channel.platform}>{channel.avatar_url&&/^https:\/\//.test(channel.avatar_url)?<img src={channel.avatar_url} alt="" loading="lazy"/>:<span>{channel.title.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join("").toUpperCase()}</span>}<PlatformIcon platform={channel.platform} size={15}/></div>}
 export function Meter({name,value,max,unit}:{name:string;value:number;max:number;unit:string}){const ratio=value/max;return <div className="meter"><div><strong>{name}</strong><span>{fmt(value)} / {fmt(max)} {unit}</span></div><div className="track"><div style={{width:Math.max(0,Math.min(100,ratio*100))+"%",background:ratio>.85?"var(--warning)":"var(--accent)"}}/></div><small>{Math.round(ratio*100)}% ngân sách nội bộ</small></div>}
 export function TrendChart({rows,channels,metric,kind="daily"}:{rows:Metric[];channels:Channel[];metric:string;kind?:"daily"|"snapshot"}){
+ const [active,setActive]=useState<string|null>(null);
  const series=chartSeries(rows,channels,metric,4,kind);
  if(!series.length)return <Empty title={kind==="daily"?"Chưa có dữ liệu theo ngày":"Chưa có snapshot"} description="Đồng bộ kênh hoặc nhập dữ liệu CSV để hiển thị biểu đồ." />;
  const dates=[...new Set(series.flatMap(s=>[...s.points.keys()]))].sort();
@@ -40,9 +41,15 @@ export function TrendChart({rows,channels,metric,kind="daily"}:{rows:Metric[];ch
  const colors=["#6659e8","#1eac92","#eea03d","#ca71c9"];
  const ticks=Array.from({length:5},(_,i)=>min+range*i/4);
  const labels=dates.filter((_,i)=>i===0||i===dates.length-1||(i%Math.max(1,Math.ceil(dates.length/5))===0));
- return <><div className="chart-box"><svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Biểu đồ chỉ số theo ngày, từng nguồn dữ liệu và kênh được tách riêng">
+ const precise=(v:number)=>new Intl.NumberFormat("vi-VN",{maximumFractionDigits:20}).format(v);
+ const selected=active&&dates.includes(active)?active:null;
+ const tooltip=(d:string)=>series.map((s,i)=>({name:s.name,source:sourceName(s.source),unit:s.currency||unitName(s.unit),value:s.points.get(d),color:colors[i]}));
+ const spoken=(d:string)=>d+": "+tooltip(d).map(s=>s.name+" · "+s.source+": "+(s.value===undefined?"Chưa có dữ liệu":precise(s.value)+" "+s.unit)).join("; ");
+ return <><div className="chart-box chart-interactive" onPointerLeave={()=>setActive(null)}><svg viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Biểu đồ chỉ số theo ngày, từng nguồn dữ liệu và kênh được tách riêng">
   {ticks.map((t,i)=><g key={i}><line x1={p.l} y1={y(t)} x2={W-p.r} y2={y(t)} className="gridline"/><text x={p.l-10} y={y(t)+4} textAnchor="end" className="axis-label">{fmt(t,true)}</text></g>)}
   {labels.map(d=><text key={d} x={x(d)} y={H-11} textAnchor="middle" className="axis-label">{d.slice(8)}/{d.slice(5,7)}</text>)}
   {series.map((s,i)=>{const pts=[...s.points].sort(([a],[b])=>a.localeCompare(b));let path="";pts.forEach(([d,v],j)=>{const prev=pts[j-1];path+=(j&&Date.parse(d)-Date.parse(prev[0])===86400000?" L":" M")+x(d)+" "+y(v);});return <g key={s.key}><path d={path} fill="none" stroke={colors[i]} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round"/>{pts.map(([d,v])=><circle key={d} cx={x(d)} cy={y(v)} r={pts.length<3?4:2.6} fill={colors[i]}><title>{s.name} · {sourceName(s.source)} · {d}: {fmt(v)} {s.currency||unitName(s.unit)}</title></circle>)}</g>})}
- </svg></div><div className="chart-legend">{series.map((s,i)=><span key={s.key}><i style={{background:colors[i]}}/>{s.name}<small title={sourceName(s.source)}>{sourceName(s.source)}{s.currency?" · "+s.currency:unitName(s.unit)?" · "+unitName(s.unit):""}</small></span>)}</div></>;
+  {selected&&<line x1={x(selected)} x2={x(selected)} y1={p.t} y2={p.t+h} className="chart-crosshair"/>}
+  {dates.map((d,i)=>{const left=i===0?p.l:(x(dates[i-1])+x(d))/2,right=i===dates.length-1?W-p.r:(x(d)+x(dates[i+1]))/2;return <rect key={d} className="chart-hit" data-chart-day={d} x={left} y={p.t} width={Math.max(1,right-left)} height={h} fill="transparent" tabIndex={0} role="button" aria-label={spoken(d)} onPointerEnter={()=>setActive(d)} onFocus={()=>setActive(d)} onBlur={()=>setActive(null)} onClick={()=>setActive(d)} onKeyDown={e=>{if(e.key==="Escape")setActive(null);if(e.key==="Enter"||e.key===" "){e.preventDefault();setActive(d)}}}/>})}
+ </svg>{selected&&<div role="tooltip" className="chart-tooltip" style={x(selected)>W/2?{right:"2%"}:{left:"2%"}}><strong>{selected.slice(8)}/{selected.slice(5,7)}/{selected.slice(0,4)}</strong>{tooltip(selected).map((s,i)=><div className="chart-tooltip-row" key={i}><i style={{background:s.color}}/><span>{s.name}<small>{s.source}</small></span><b>{s.value===undefined?"—":precise(s.value)+(s.unit?" "+s.unit:"")}</b></div>)}</div>}</div><div className="chart-legend">{series.map((s,i)=><span key={s.key}><i style={{background:colors[i]}}/>{s.name}<small title={sourceName(s.source)}>{sourceName(s.source)}{s.currency?" · "+s.currency:unitName(s.unit)?" · "+unitName(s.unit):""}</small></span>)}</div></>;
 }

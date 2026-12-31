@@ -151,3 +151,19 @@ body>main:not(.login-shell){max-width:1050px;margin:0 auto;padding:25px}body>mai
 .growth-track{height:10px;border-radius:6px;background:rgba(125,125,125,.14);overflow:hidden}
 .growth-track span{display:block;height:100%;background:#367fc5;border-radius:6px}
 .growth-track .growth-negative{background:#bc6656}
+
+/* Native chart hit zones, keyboard and touch support without chart dependencies. */
+.chart-interactive{position:relative;overflow:visible}
+.chart-hit{cursor:crosshair;outline:none}
+.chart-hit:focus-visible{stroke:var(--accent);stroke-width:1.5}
+.chart-crosshair{stroke:var(--muted);stroke-dasharray:3 4;pointer-events:none}
+.chart-tooltip{position:absolute;top:9px;z-index:5;min-width:140px;max-width:min(285px,90%);box-sizing:border-box;pointer-events:none;border:1px solid var(--border);border-radius:9px;background:var(--surface);color:var(--text);box-shadow:0 5px 20px #0003;padding:9px 12px;font-size:12px;overflow-wrap:anywhere}
+.chart-tooltip-row{display:flex;align-items:center;gap:6px;margin-top:6px}
+.chart-tooltip-row i{width:8px;height:8px;border-radius:50%;flex:none}
+.chart-tooltip-row span{min-width:0;flex:1}
+.chart-tooltip-row small{display:block;color:var(--muted);font-size:10px}
+.chart-tooltip-row b{white-space:nowrap;font-variant-numeric:tabular-nums}
+.chart-value-hover{position:relative}
+.chart-value-tip{display:none;position:absolute;z-index:5;bottom:100%;right:0;max-width:100%;padding:5px 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:12px;box-shadow:0 3px 12px #0002;pointer-events:none}
+.chart-value-hover:hover>.chart-value-tip,.chart-value-hover:focus>.chart-value-tip{display:block}
+@media(max-width:650px){.chart-tooltip{left:0!important;right:auto!important;max-width:100%}}

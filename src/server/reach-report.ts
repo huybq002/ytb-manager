@@ -16,13 +16,44 @@ export function safeReportUrl(value:unknown){
  url.searchParams.set("alt","media");return url.href;
 }
 // Never expose provider payloads, redirect locations, tokens, or exception text.
-function providerFailure(stage:string,status?:number):ApiError{
+function providerFailure(stage:string,status?:number,reason?:string):ApiError{
  const prefix="Reporting API · "+stage+": ";
  if(status===401)return new ApiError(409,prefix+"phiên OAuth hết hạn; kết nối lại YouTube.");
+ if(status===403&&reason==="SERVICE_DISABLED")return new ApiError(403,prefix+"YouTube Reporting API chưa được bật trong project OAuth đang sử dụng.");
+ if(status===403&&reason==="ACCESS_TOKEN_SCOPE_INSUFFICIENT")return new ApiError(403,prefix+"Thiếu quyền yt-analytics.readonly; kết nối lại YouTube.");
  if(status===403)return new ApiError(403,prefix+"Google từ chối quyền; kiểm tra Reporting API đã bật trong đúng project OAuth và quyền Analytics.");
  if(status===429)return new ApiError(429,prefix+"Google giới hạn quota; thử lại sau.");
  if(status===404)return new ApiError(409,prefix+"job hoặc file không còn tồn tại; đọc danh sách mới.");
  return new ApiError(502,prefix+(status?"Google trả HTTP "+status+".":"Kết nối hoặc dữ liệu phản hồi không hợp lệ.")+" Có thể đọc CSV chính thức tại đây.");
+}
+// Reporting metadata is deliberately fetched separately from CSV; report only allowlisted
+// transport/HTTP/JSON diagnostics, never provider messages, headers or tokens.
+async function reportingJson(db:Db,path:string,params:Record<string,string>,headers:Record<string,string>,body?:object):Promise<Raw>{
+ const stage=path==="jobs"?(body?"tạo job":"danh sách job"):path==="reportTypes"?"loại báo cáo":"danh sách file";
+ const url=base+path+(Object.keys(params).length?"?"+new URLSearchParams(params):"");
+ let r:Response|undefined;
+ for(let attempt=0;attempt<(body?1:2);attempt++){
+  await reserve(db,"youtube_analytics");
+  try{r=await fetch(url,{method:body?"POST":"GET",headers:{...headers,accept:"application/json","cache-control":"no-store",...(body?{"content-type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{}),redirect:"manual",signal:AbortSignal.timeout(12000)});break;}
+  catch(e){if(!body&&attempt===0)continue;const name=e instanceof Error?e.name:"";throw new ApiError(502,"Reporting API · "+stage+": "+(name==="TimeoutError"||name==="AbortError"?"hết thời gian chờ Google":"không kết nối được endpoint Google (lỗi mạng/transport)")+". Không tạo job mới.");}
+ }
+ if(!r)throw providerFailure(stage);
+ if(r.status>=300&&r.status<400)throw new ApiError(502,"Reporting API · "+stage+": Google trả chuyển hướng HTTP "+r.status+"; đã chặn để bảo vệ OAuth.");
+ let raw:unknown;
+ try{
+  const reader=r.body?.getReader();if(!reader)throw new Error("empty");let size=0,text="";const decoder=new TextDecoder("utf-8",{fatal:true});
+  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>256*1024){await reader.cancel();throw new Error("size");}text+=decoder.decode(value,{stream:true});}text+=decoder.decode();}finally{reader.releaseLock();}
+  raw=JSON.parse(text);
+ }catch{if(!r.ok)throw providerFailure(stage,r.status);throw new ApiError(502,"Reporting API · "+stage+": Google trả HTTP "+r.status+" nhưng nội dung JSON không hợp lệ hoặc rỗng. Không tạo job mới.");}
+ if(!raw||typeof raw!=="object"||Array.isArray(raw)){if(!r.ok)throw providerFailure(stage,r.status);throw new ApiError(502,"Reporting API · "+stage+": cấu trúc JSON phản hồi không hợp lệ.");}
+ const data=raw as Raw,err=data.error;
+ const reasons=Array.isArray(err?.details)?err.details.map((d:Raw)=>d?.reason):[];
+ const reason=reasons.includes("SERVICE_DISABLED")?"SERVICE_DISABLED":reasons.includes("ACCESS_TOKEN_SCOPE_INSUFFICIENT")?"ACCESS_TOKEN_SCOPE_INSUFFICIENT":undefined;
+ if(!r.ok||err){const status=!r.ok?r.status:typeof err?.code==="number"&&[401,403,404,429,500,502,503].includes(err.code)?err.code:502;throw providerFailure(stage,status,reason);}
+ const collection=body?null:path==="jobs"?"jobs":path==="reportTypes"?"reportTypes":"reports";
+ if(collection&&((collection in data&&!Array.isArray(data[collection]))||("nextPageToken" in data&&typeof data.nextPageToken!=="string")||(!Object.keys(data).every(k=>[collection,"nextPageToken","kind","etag"].includes(k)))))throw new ApiError(502,"Reporting API · "+stage+": cấu trúc danh sách không hợp lệ; không tạo job mới.");
+ if(body&&!reportId(data.id))throw new ApiError(502,"Reporting API · "+stage+": Google chưa xác nhận ID job. Đọc lại danh sách trước khi thử lại.");
+ return data;
 }
 async function boundedText(db:Db,url:string,headers:Record<string,string>){
  let r:Response;
@@ -44,10 +75,7 @@ async function boundedText(db:Db,url:string,headers:Record<string,string>){
 }
 export async function reachReport(db:Db,accessToken:string,channel:string,mode:"reach"|"reach-enable",video?:string){
  const headers={authorization:"Bearer "+accessToken};
- async function get(path:string,params:Record<string,string>={},body?:object){
-  await reserve(db,"youtube_analytics");try{const data=await jsonFetch<Raw>(base+path+"?"+new URLSearchParams(params),{redirect:"error",headers:{...headers,...(body?{"content-type":"application/json"}:{})},...(body?{method:"POST",body:JSON.stringify(body)}:{})});if(!data||typeof data!=="object"||Array.isArray(data))throw new Error("Invalid response");return data;}
-  catch(e){throw providerFailure(path==="jobs"?(body?"tạo job":"danh sách job"):path==="reportTypes"?"loại báo cáo":"danh sách file",e instanceof ApiError?e.status:undefined);}
- }
+ async function get(path:string,params:Record<string,string>={},body?:object){return reportingJson(db,path,params,headers,body);}
  let list:Raw={},job:Raw|undefined,token="";
  for(let i=0;i<3;i++){list=await get("jobs",{pageSize:"50",...(token?{pageToken:token}:{})});job=(Array.isArray(list.jobs)?list.jobs:[]).find((j:Raw)=>j&&j.reportTypeId===typeId&&reportId(j.id)&&(!j.expireTime||Date.parse(j.expireTime)>Date.now()));if(job||!list.nextPageToken)break;token=String(list.nextPageToken);}
 
