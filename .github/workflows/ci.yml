@@ -35,6 +35,10 @@ jobs:
             sleep 1
           done
           curl --fail --silent http://127.0.0.1:3008/preview >/dev/null
+          result=0
           for test in test/analytics-layout-smoke.mjs test/creator-ui-smoke.mjs test/seo-ui-smoke.mjs test/production-ui-smoke.mjs; do
-            node "$test"
+            echo "::group::$test"
+            node "$test" || result=1
+            echo "::endgroup::"
           done
+          exit "$result"
