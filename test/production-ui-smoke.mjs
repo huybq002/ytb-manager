@@ -14,7 +14,9 @@ await page.route("**/api/v2/**",async route=>{
  const path=new URL(route.request().url()).pathname.replace("/api/v2/",""),method=route.request().method(),body=method==="POST"?route.request().postDataJSON():null;calls.push({path,method,body});
  let data=[];
  if(path==="auth/me")data={user:{email:"mock@example.invalid"}};
- else if(path==="github")data={configured:true,accounts:[{id:sid,account_login:"huybq002",account_type:"User"}]};
+ else if(path==="github")data={configured:false,accounts:[]};
+ else if(path==="github/public-repos")data={items:[{name:"huybq002/public-fixture",branch:"feat/production",private:false}],has_more:false};
+ else if(path==="github/public-repo")data={name:"huybq002/public-fixture",branch:"feat/production",private:false};
  else if(path==="channels")data=[{id,title:"Fixture channel",platform:"youtube",external_id:"UC"+"a".repeat(22),status:"connected"}];
  else if(path==="overview")data={series:[],snapshots:[],seriesTotal:0,seriesShown:0,snapshotsTruncated:false,contentCount:0};
  else if(path==="production/sources")data=[src];
@@ -29,6 +31,13 @@ try{
  await page.goto(base+"/dashboard");
  await page.getByRole("button",{name:"Nguồn GitHub",exact:true}).click();
  await page.getByText(src.repository,{exact:true}).waitFor();
+ await page.getByLabel("Tên tài khoản GitHub",{exact:true}).fill("huybq002");
+ await page.getByRole("button",{name:"Tìm repository công khai",exact:true}).click();
+ await page.getByRole("button",{name:"Chọn repo công khai",exact:true}).click();
+ assert.equal(await page.getByLabel("Repository",{exact:true}).inputValue(),"huybq002/public-fixture");
+ assert.equal(await page.getByLabel("Nhánh",{exact:true}).inputValue(),"feat/production");
+ await page.getByRole("button",{name:"Kiểm tra repo & nhánh mặc định",exact:true}).click();
+ await page.getByText("Repo công khai đã xác minh · nhánh feat/production",{exact:true}).waitFor();
  await page.getByRole("button",{name:"Sản xuất",exact:true}).click();
  await page.getByRole("button",{name:/Fixture video/}).click();
  await page.getByRole("heading",{name:"Fixture video",exact:true}).waitFor();

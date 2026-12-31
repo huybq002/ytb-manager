@@ -13,10 +13,10 @@ const page=(v:unknown)=>{const n=Number(v??0);if(!Number.isInteger(n)||n<0||n>99
 export function config(env:Env){if(!env.GITHUB_APP_ID||!env.GITHUB_APP_PRIVATE_KEY||!env.GITHUB_APP_CLIENT_ID||!env.GITHUB_APP_CLIENT_SECRET||!env.GITHUB_APP_SLUG)throw new ApiError(503,"GitHub App chưa được cấu hình.");return {app:env.GITHUB_APP_ID,key:env.GITHUB_APP_PRIVATE_KEY,client:env.GITHUB_APP_CLIENT_ID,secret:env.GITHUB_APP_CLIENT_SECRET,slug:env.GITHUB_APP_SLUG};}
 export async function ghFetch(path:string,token?:string,init:RequestInit={},accept=jsonHeaders.Accept){
  let r:Response;try{r=await fetch(api+path,{...init,headers:{...jsonHeaders,Accept:accept,...(token?{Authorization:"Bearer "+token}:{}),...init.headers},redirect:"error",signal:AbortSignal.timeout(15000)});}catch{throw new ApiError(502,"Không kết nối được GitHub API. Kiểm tra mạng hoặc cấu hình Worker.");}
- if(!r.ok)throw new ApiError(r.status===404?404:r.status===403||r.status===429?429:502,"GitHub API ("+r.status+")");return r;
+ if(!r.ok){if(r.status===404)throw new ApiError(404,"Không tìm thấy repository/nhánh hoặc chưa có quyền GitHub.");if(r.status===401)throw new ApiError(409,"GitHub chưa chấp nhận phiên xác thực; kết nối lại tài khoản.");if(r.status===429||r.status===403&&r.headers.get("x-ratelimit-remaining")==="0")throw new ApiError(429,"GitHub đã hết quota đọc; thử lại sau.");if(r.status===403)throw new ApiError(403,"GitHub từ chối quyền đọc.");throw new ApiError(502,"GitHub API (HTTP "+r.status+")");}return r;
 }
 export async function boundedText(r:Response,max:number){const reader=r.body?.getReader();if(!reader)throw new ApiError(502,"GitHub trả dữ liệu rỗng");let n=0,out="";const d=new TextDecoder("utf-8",{fatal:true});try{for(;;){const {value,done}=await reader.read();if(done)break;n+=value.length;if(n>max){await reader.cancel();throw new ApiError(413,"GitHub response quá lớn");}out+=d.decode(value,{stream:true});}return out+d.decode();}finally{reader.releaseLock();}}
-async function get(path:string,token?:string,init?:RequestInit){return JSON.parse(await boundedText(await ghFetch(path,token,init),500000)) as Record<string,any>;}
+async function get(path:string,token?:string,init?:RequestInit){const r=await ghFetch(path,token,init);try{return JSON.parse(await boundedText(r,500000)) as Record<string,any>;}catch(e){if(e instanceof ApiError)throw e;throw new ApiError(502,"GitHub trả HTTP "+r.status+" nhưng JSON không hợp lệ.");}}
 export async function installation(db:Db,owner:string,key:unknown){if(!uuid(key))throw new ApiError(400,"Invalid installation");const [row]=await db.list<Installation>("github_installations",{owner_id:eq(owner),id:eq(key),select,limit:"1"});if(!row||row.disabled_at)throw new ApiError(404,"GitHub connection not found or disabled");return row;}
 export async function ghBudget(db:Db,owner:string){if(!await db.rpc("reserve_budget",{p_key:"production_github:"+owner,p_amount:1,p_limit:60})||!await db.rpc("reserve_budget",{p_key:"production_github_global",p_amount:1,p_limit:120}))throw new ApiError(429,"GitHub budget exhausted");}
 export async function installationToken(env:Env,row:Installation,repo?:string){
@@ -48,6 +48,22 @@ export async function githubBrowse(db:Db,env:Env,owner:string,s:GitSource,action
 export async function githubApi(db:Db,env:Env,owner:string,r:Request,idValue?:string,action?:string){
  const url=new URL(r.url),own={owner_id:eq(owner)};
  if(r.method==="GET"&&!idValue)return {configured:!!(env.GITHUB_APP_ID&&env.GITHUB_APP_PRIVATE_KEY&&env.GITHUB_APP_CLIENT_ID&&env.GITHUB_APP_CLIENT_SECRET&&env.GITHUB_APP_SLUG),accounts:await db.list<Installation>("github_installations",{...own,select,limit:"100",order:"created_at.desc"})};
+ // Explicit public lookup: no OAuth, no token, no write, no installation access.
+ if(r.method==="GET"&&idValue==="public-repo"&&!action){
+  const repo=repoName(url.searchParams.get("repository"));await ghBudget(db,owner);
+  const row=await get("repos/"+repo);
+  if(row.private!==false||typeof row.full_name!=="string"||repoName(row.full_name)!==repo||typeof row.default_branch!=="string")throw new ApiError(502,"Không xác minh được repository công khai.");
+  return {name:row.full_name,branch:gitPath(row.default_branch),private:false};
+ }
+ if(r.method==="GET"&&idValue==="public-repos"&&!action){
+  const login=url.searchParams.get("login")?.trim()||"";
+  if(!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(login))throw new ApiError(400,"Nhập tên tài khoản GitHub hợp lệ.");
+  const p=page(url.searchParams.get("page")??0);await ghBudget(db,owner);
+  const response=await ghFetch("users/"+encodeURIComponent(login)+"/repos?type=owner&sort=updated&per_page=30&page="+(p+1));
+  let rows:unknown;try{rows=JSON.parse(await boundedText(response,500000));}catch(e){if(e instanceof ApiError)throw e;throw new ApiError(502,"GitHub trả JSON không hợp lệ.");}
+  if(!Array.isArray(rows))throw new ApiError(502,"GitHub không trả danh sách repository.");
+  return {items:rows.filter(x=>x&&x.private===false&&typeof x.full_name==="string"&&typeof x.default_branch==="string").flatMap(x=>{try{const name=repoName(x.full_name);if(name.split("/")[0]!==login.toLowerCase())return [];return [{name:x.full_name,branch:gitPath(x.default_branch),private:false}];}catch{return [];}}),has_more:/rel="next"/.test(response.headers.get("link")||"")};
+ }
  if(r.method==="POST"&&idValue==="start"){
   const c=config(env);await ghBudget(db,owner);const state=crypto.randomUUID()+crypto.randomUUID();
   await db.insert("github_connect_states",{owner_id:owner,state_hash:await digest(state),expires_at:new Date(Date.now()+600000).toISOString()});

@@ -143,3 +143,29 @@ test("reach refuses external redirect and never sends authorization to another h
  });
  await assert.rejects(creatorResearch(db,env,owner,req("reach",{channel_id:cid}),"reach"),(e:Error)=>e.message.includes("ngoài endpoint"));
 });
+
+test("Reach distinguishes provider HTTP, invalid JSON and error reasons while failing closed",async(t)=>{
+ const c=await channel();let result=()=>new Response("upstream secret",{status:200}),calls=0;
+ t.mock.method(globalThis,"fetch",async(input:string,init:RequestInit)=>{
+  const u=new URL(input);if(u.pathname.endsWith("/channels"))return Response.json([c]);if(u.pathname.endsWith("/reserve_budget"))return Response.json(true);
+  assert.equal(u.hostname,"youtubereporting.googleapis.com");assert.equal(init.method,"GET");assert.equal(init.redirect,"manual");calls++;return result();
+ });
+ const read=()=>creatorResearch(db,env,owner,req("reach",{channel_id:cid}),"reach");
+ await assert.rejects(read(),/HTTP 200 nhưng nội dung JSON không hợp lệ/);
+ result=()=>Response.json({error:{code:403,details:[{reason:"SERVICE_DISABLED",metadata:{secret:"untrusted"}}]}},{status:403});
+ await assert.rejects(read(),/chưa được bật trong project OAuth/);
+ result=()=>Response.json({error:{code:403,details:[{reason:"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}},{status:403});
+ await assert.rejects(read(),/Thiếu quyền yt-analytics.readonly/);
+ result=()=>Response.json({jobs:"invalid"});await assert.rejects(read(),/cấu trúc danh sách không hợp lệ/);
+ result=()=>new Response(null,{status:302,headers:{location:"https://evil.example/secret"}});await assert.rejects(read(),/chuyển hướng HTTP 302/);
+ assert.equal(calls,5);
+});
+test("Reach retries only a bounded GET transport failure, never creates on failed read",async(t)=>{
+ const c=await channel();let calls=0;
+ t.mock.method(globalThis,"fetch",async(input:string,init:RequestInit)=>{
+  const u=new URL(input);if(u.pathname.endsWith("/channels"))return Response.json([c]);if(u.pathname.endsWith("/reserve_budget"))return Response.json(true);
+  assert.equal(init.method,"GET");calls++;if(calls===1)throw new TypeError("private transport detail");return Response.json({});
+ });
+ const r=await creatorResearch(db,env,owner,req("reach",{channel_id:cid}),"reach") as {status:string};
+ assert.equal(r.status,"not_configured");assert.equal(calls,2);
+});

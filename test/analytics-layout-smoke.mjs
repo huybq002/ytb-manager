@@ -14,6 +14,12 @@ try{
  assert.equal(await page.getByRole("heading",{name:"Bảng chỉ số"}).count(),0);
  assert.equal(await page.getByLabel("Nguồn chỉ số").isVisible(),false);
  await page.getByRole("heading",{name:"Tổng tích lũy theo kênh"}).waitFor();
+ const hit=page.locator(".chart-hit").first();
+ await hit.hover();
+ const tooltip=page.getByRole("tooltip");
+ await tooltip.waitFor();assert.ok((await tooltip.textContent()).length>10);
+ await hit.focus();await tooltip.waitFor();await hit.press("Escape");assert.equal(await tooltip.count(),0);
+
  await page.getByRole("button",{name:"Khán giả",exact:true}).click();
  await page.getByRole("heading",{name:"Thiết bị",exact:true}).waitFor();
  await page.getByText("Điện thoại",{exact:true}).waitFor();

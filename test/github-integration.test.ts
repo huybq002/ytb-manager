@@ -48,3 +48,24 @@ test("GitHub account listing is safe metadata only and callback fails without st
  assert.deepEqual(await githubApi(db,env,"owner",new Request(env.APP_URL+"/api/v2/github")),{configured:false,accounts:[]});
  await assert.rejects(githubApi(db,env,"owner",new Request(env.APP_URL+"/api/v2/github/callback"),"callback"),/chưa được cấu hình/);
 });
+
+test("Public repo lookup uses anonymous fixed-host GET, default branch and owner budget",async(t)=>{
+ let requests=0;
+ t.mock.method(globalThis,"fetch",async(input:string,init:RequestInit)=>{
+  const u=new URL(input);if(u.pathname.endsWith("/reserve_budget"))return Response.json(true);
+  assert.equal(u.hostname,"api.github.com");assert.equal((init.headers as Record<string,string>).Authorization,undefined);assert.notEqual(init.method,"POST");requests++;
+  if(u.pathname==="/repos/huybq002/yt-len-story")return Response.json({full_name:"huybq002/yt-len-story",default_branch:"feat/production",private:false});
+  if(u.pathname==="/users/huybq002/repos"){assert.equal(u.searchParams.get("page"),"2");return Response.json([{full_name:"huybq002/yt-len-story",default_branch:"feat/production",private:false},{full_name:"huybq002/private",default_branch:"main",private:true},{full_name:"other/repo",default_branch:"main",private:false}],{headers:{link:'<https://api.github.com/users/huybq002/repos?page=3>; rel="next"'}});}
+  throw Error("unexpected");
+ });
+ const q=(path:string)=>new Request(env.APP_URL+"/api/v2/github/"+path);
+ assert.deepEqual(await githubApi(db,env,"owner",q("public-repo?repository=https%3A%2F%2Fgithub.com%2Fhuybq002%2Fyt-len-story"),"public-repo"),{name:"huybq002/yt-len-story",branch:"feat/production",private:false});
+ assert.deepEqual(await githubApi(db,env,"owner",q("public-repos?login=huybq002&page=1"),"public-repos"),{items:[{name:"huybq002/yt-len-story",branch:"feat/production",private:false}],has_more:true});
+ await assert.rejects(githubApi(db,env,"owner",q("public-repo?repository=https%3A%2F%2Fevil.example%2Fowner%2Frepo"),"public-repo"),/owner\/repo/);
+ await assert.rejects(githubApi(db,env,"owner",q("public-repos?login=../foo"),"public-repos"),/hợp lệ/);assert.equal(requests,2);
+});
+test("Public repo lookup returns honest rate-limit/permission errors",async(t)=>{
+ let code=403,remaining="3";t.mock.method(globalThis,"fetch",async(input:string)=>input.includes("reserve_budget")?Response.json(true):new Response("secret",{status:code,headers:{"x-ratelimit-remaining":remaining}}));
+ const r=()=>githubApi(db,env,"owner",new Request(env.APP_URL+"/api/v2/github/public-repo?repository=huybq002/yt-len-story"),"public-repo");
+ await assert.rejects(r(),/từ chối quyền đọc/);remaining="0";await assert.rejects(r(),/hết quota/);code=404;await assert.rejects(r(),/Không tìm thấy repository/);
+});
