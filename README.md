@@ -59,3 +59,6 @@ Xem [docs/ANALYTICS_2_1.md](docs/ANALYTICS_2_1.md) về migration 002, bộ lọ
 
 ## AI & SEO / Kế hoạch & KPI (P1 + P2)
 See [docs/AI_WORKSPACE.md](docs/AI_WORKSPACE.md) for the new rule-based workspace, existing MCP analysis flow, calendar, report history and KPI comparison. Apply additive migration 005 before production deploy.
+
+## SEO Intelligence (P0 / P1 / P2)
+Xem [docs/SEO_INTELLIGENCE.md](docs/SEO_INTELLIGENCE.md) cho Data Quality Monitor, audit toàn catalog, retention/CTR, keyword manager, lịch 7/30/90, chiến lược, A/B và báo cáo tuần. Migration 006 cần áp dụng sau 005, trước deployment; không thêm dịch vụ trả phí.

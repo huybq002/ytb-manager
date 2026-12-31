@@ -4,7 +4,7 @@ import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
 const root=fileURLToPath(new URL("..",import.meta.url)),db=new PGlite();
 await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key);create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint)");
-for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql","005_ai_workspace.sql"]){
+for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql","005_ai_workspace.sql","006_seo_intelligence.sql"]){
  const sql=await fs.readFile(root+"/supabase/migrations/"+file,"utf8");
  // gen_random_uuid is built into Postgres; managed Supabase provides pgcrypto.
  await db.exec(sql.replace("create extension if not exists pgcrypto;",""));
@@ -57,8 +57,25 @@ const filtered=await call("select assistant_channel_insights($1,$2,$3,null,null,
 await assert.rejects(db.query("insert into assistant_entries(owner_id,channel_id,kind,title,scheduled_on) values ($1,$2,'calendar','foreign',current_date)",[owner,foreign]));
 await db.query("insert into assistant_entries(owner_id,channel_id,kind,title,scheduled_on) values ($1,$2,'calendar','Plan',current_date)",[owner,channel]);
 await db.query("insert into assistant_entries(owner_id,kind,title,created_at) values ($1,'report','Old',now()-interval '31 days'),($1,'report','New',now())",[owner]);
+// prune later after quality checks; keep historical test fixture independent of CI date.
+
+
+// SEO intelligence: count entire catalog, source snapshots, true zeros and no foreign data.
+await db.exec(`insert into contents(channel_id,external_id,title) values ('${channel}','undated','Missing date');
+insert into metrics(channel_id,entity,entity_id,date,metric,value,kind,source,unit) values
+ ('${channel}','channel','yt','2026-12-29','content_count',4,'snapshot','youtube.data','count'),
+ ('${channel}','content','1','2026-12-29','views',0,'snapshot','youtube.data','count'),
+ ('${channel}','content','2','2026-12-29','views',5,'snapshot','youtube.data','count');`);
+const qual=await call("select assistant_quality($1,$2,$3,$4) r",[owner,channel,"2026-12-01","2026-12-29"]);
+assert.equal(qual.catalog.stored_count,301);assert.equal(qual.catalog.undated_count,1);assert.equal(qual.catalog.period_count,300);
+assert.equal(qual.counts[0].value,4);assert.equal(qual.video_views[0].observed,2);assert.equal(qual.video_views[0].zero_count,1);
+assert.ok(qual.coverage.some(x=>x.metric==="views"&&x.entity==="channel"&&x.kind==="daily"&&x.days===29));
+assert.equal(await call("select assistant_quality($1,$2,$3,$4) r",[owner,foreign,"2026-12-01","2026-12-29"]),null);
+await assert.rejects(db.query("insert into assistant_entries(owner_id,kind,title) values ($1,'keyword','missing channel')",[owner]));
+await db.query("insert into assistant_entries(owner_id,channel_id,kind,title) values ($1,$2,'keyword','Topic')",[owner,channel]);
+await db.query("insert into assistant_entries(owner_id,channel_id,kind,title,note,entity_id,metric,metric_kind,metric_source,before_on,after_on) values ($1,$2,'experiment','Title test','A vs B','1','views','daily','youtube.analytics','2026-12-21','2026-12-27')",[owner,channel]);
 await db.query("select prune_expired()");
-assert.equal((await db.query("select count(*)::int n from assistant_entries where owner_id=$1",[owner])).rows[0].n,2);
+assert.equal((await db.query("select count(*)::int n from assistant_entries where owner_id=$1",[owner])).rows[0].n,4);
 await db.exec("set role authenticated");
 await assert.rejects(db.query("select * from mcp_oauth_grants"));
 await assert.rejects(db.query("select * from consume_mcp_oauth_token($1,$2)",[access,mcpResource]));
@@ -66,5 +83,6 @@ await assert.rejects(db.query("select * from consume_mcp_oauth_token($1,$2)",[ac
 await assert.rejects(db.query("select report_overview($1,$2,$3,'views',$4,$5,$6)",args));await assert.rejects(db.query("select * from research_items"));
 await assert.rejects(db.query("select * from assistant_entries"));
 await assert.rejects(db.query("select assistant_channel_insights($1,$2,$3,null,null,null,null,0)",[owner,"2026-12-01","2026-12-29"]));
+await assert.rejects(db.query("select assistant_quality($1,$2,$3,$4)",[owner,channel,"2026-12-01","2026-12-29"]));
 console.log("SQL regression: paging, count, snapshot zero, owner isolation, resume cursor and RPC grants passed");
 await db.close();

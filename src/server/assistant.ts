@@ -1,13 +1,13 @@
 import {ApiError,Db,eq} from "../core/db.ts";
-import {day} from "../core/types.ts";
+import {intelligence,metadataWarnings} from "./seo-intelligence.ts";
 import {isUuid,report,reportFilters,validDate} from "./reports.ts";
 
 export type Observation={metric:string;value:number;date:string;source:string;kind:string;unit:string;currency:string};
 export type Insight={id:string;title:string;platform:string;status:string;last_synced_at:string|null;last_error:string|null;content_count:number;observations:Observation[];observations_truncated:boolean};
 export type Recommendation={priority:"high"|"normal";title:string;detail:string};
 export type Video={id:string;channel_id:string;title:string;external_id:string;thumbnail_url?:string;published_at?:string};
-export type Entry={id:string;kind:"report"|"calendar"|"kpi";channel_id:string|null;title:string;note:string;origin:"manual"|"assistant_rules"|"external_ai";scheduled_on:string|null;status:string;metric:string|null;metric_kind:string|null;metric_source:string|null;entity_id:string|null;before_on:string|null;after_on:string|null;created_at:string;updated_at:string};
-const kinds=["report","calendar","kpi"];
+export type Entry={id:string;kind:"report"|"calendar"|"kpi"|"keyword"|"experiment";channel_id:string|null;title:string;note:string;origin:"manual"|"assistant_rules"|"external_ai";scheduled_on:string|null;status:string;metric:string|null;metric_kind:string|null;metric_source:string|null;entity_id:string|null;before_on:string|null;after_on:string|null;created_at:string;updated_at:string};
+const kinds=["report","calendar","kpi","keyword","experiment"];
 const fields="id,kind,channel_id,title,note,origin,scheduled_on,status,metric,metric_kind,metric_source,entity_id,before_on,after_on,created_at,updated_at";
 const pageNum=(q:URLSearchParams)=>{const page=Number(q.get("page")||0);if(!Number.isInteger(page)||page<0||page>1000)throw new ApiError(400,"Trang không hợp lệ");return page;};
 const text=(v:unknown,max:number,required=false)=>{if(v===undefined&&!required)return "";if(typeof v!=="string"||v.trim().length>max||(required&&!v.trim()))throw new ApiError(400,"Thông tin không hợp lệ");return v.trim();};
@@ -23,7 +23,7 @@ export function channelRecommendations(c:Insight,now=Date.now()):Recommendation[
  return out;
 }
 export function seoRecommendations(v:Video):Recommendation[]{
- const out:Recommendation[]=[];
+ const out:Recommendation[]=metadataWarnings(v);
  const title=(v.title||"").trim(),length=Array.from(title).length;
  if(!length)out.push({priority:"high",title:"Thiếu tiêu đề đã lưu",detail:"Kiểm tra metadata và lần đồng bộ; chưa đủ dữ liệu để đánh giá tiêu đề."});
  else {
@@ -48,11 +48,12 @@ export async function entryFields(db:Db,owner:string,b:Record<string,unknown>){
  const c=b.channel_id?await ownedChannel(db,owner,b.channel_id):null;
  const payload={kind,title,note,origin,status,channel_id:c?.id??null,scheduled_on:null as string|null,metric:null as string|null,metric_source:null as string|null,metric_kind:null as string|null,entity_id:null as string|null,before_on:null as string|null,after_on:null as string|null};
  if(kind==="calendar"){if(!calendarDate(b.scheduled_on))throw new ApiError(400,"Ngày lịch không hợp lệ");payload.scheduled_on=b.scheduled_on;}
- if(kind==="kpi"){
+ if(kind==="keyword"&&!c)throw new ApiError(400,"Từ khóa cần kênh");
+ if(kind==="kpi"||kind==="experiment"){
   if(!c||!calendarDate(b.before_on)||!calendarDate(b.after_on)||!validDate(b.before_on)||b.before_on>=b.after_on||Date.parse(b.after_on)-Date.parse(b.before_on)>365*86400000)throw new ApiError(400,"KPI cần kênh và hai ngày hợp lệ, cách nhau tối đa 365 ngày");
   const metric=text(b.metric,80,true),source=text(b.metric_source,100,true),metricKind=text(b.metric_kind,10,true);
   if(!/^[a-z][a-z0-9_]{0,79}$/.test(metric)||!/^[a-zA-Z0-9_.-]+$/.test(source)||!["daily","snapshot"].includes(metricKind))throw new ApiError(400,"Chỉ số hoặc nguồn không hợp lệ");
-  const entity=text(b.entity_id,200);if(entity&&!(await db.list("contents",{channel_id:eq(c.id),external_id:eq(entity),select:"id",limit:"1"})).length)throw new ApiError(404,"Không tìm thấy video thuộc kênh");
+  const entity=text(b.entity_id,200);if(kind==="experiment"&&(!entity||!note))throw new ApiError(400,"Thử nghiệm cần video và ghi chú biến thể A/B");if(entity&&!(await db.list("contents",{channel_id:eq(c.id),external_id:eq(entity),select:"id",limit:"1"})).length)throw new ApiError(404,"Không tìm thấy video thuộc kênh");
   Object.assign(payload,{metric,metric_source:source,metric_kind:metricKind,entity_id:entity||null,before_on:b.before_on,after_on:b.after_on});
  }
  return {...payload,owner_id:owner,updated_at:new Date().toISOString()};
@@ -65,6 +66,7 @@ async function compare(db:Db,owner:string,item:Entry){
 }
 export async function assistant(db:Db,owner:string,r:Request,id?:string,action?:string){
  const q=new URL(r.url).searchParams,own={owner_id:eq(owner)},method=r.method;
+ if(id&&["quality","catalog","retention","weekly","strategy"].includes(id)&&method==="GET"&&!action)return intelligence(db,owner,r,id);
  if(id==="insights"&&method==="GET"&&!action){
   const f=reportFilters(q,owner);if(Date.parse(f.p_to)-Date.parse(f.p_from)>30*86400000)throw new ApiError(400,"Phân tích tối đa 31 ngày mỗi lần");
   const data=await db.rpc<{items:Insight[];hasMore:boolean}>("assistant_channel_insights",{...f,p_page:pageNum(q)});
@@ -75,7 +77,8 @@ export async function assistant(db:Db,owner:string,r:Request,id?:string,action?:
   return {...data,items:data.items.map(v=>({...v,recommendations:seoRecommendations(v)})),mode:"rules"};
  }
  if(id==="entries"&&method==="GET"&&!action){const kind=q.get("kind");if(!kind||!kinds.includes(kind))throw new ApiError(400,"Loại mục không hợp lệ");const page=pageNum(q);
-  const rows=await db.list<Entry>("assistant_entries",{...own,kind:eq(kind),select:fields,order:kind==="calendar"?"scheduled_on.asc,created_at.desc,id":"created_at.desc,id",limit:"51",offset:String(page*50),...(kind==="report"?{created_at:"gte."+new Date(Date.now()-30*86400000).toISOString()}:{})});
+  const channel=q.get("channel");if(channel&&!isUuid(channel))throw new ApiError(400,"Kênh không hợp lệ");
+  const rows=await db.list<Entry>("assistant_entries",{...own,...(channel?{channel_id:eq(channel)}:{}),kind:eq(kind),select:fields,order:kind==="calendar"?"scheduled_on.asc,created_at.desc,id":"created_at.desc,id",limit:"51",offset:String(page*50),...(kind==="report"?{created_at:"gte."+new Date(Date.now()-30*86400000).toISOString()}:{})});
   return {items:rows.slice(0,50),hasMore:rows.length>50};
  }
  if(id==="entries"&&method==="POST"&&!action){
@@ -85,7 +88,7 @@ export async function assistant(db:Db,owner:string,r:Request,id?:string,action?:
  }
  if(isUuid(id)){
   const [item]=await db.list<Entry>("assistant_entries",{...own,id:eq(id),select:fields,limit:"1"});if(!item)throw new ApiError(404,"Không tìm thấy mục");
-  if(method==="GET"&&action==="compare"&&item.kind==="kpi")return compare(db,owner,item);
+  if(method==="GET"&&action==="compare"&&(item.kind==="kpi"||item.kind==="experiment"))return compare(db,owner,item);
   if(method==="DELETE"&&!action){await db.remove("assistant_entries",{...own,id:eq(id)});return {ok:true};}
   if(method==="PATCH"&&!action){
    const body=await r.json();if(!body||!["draft","planned","in_progress","done"].includes(body.status))throw new ApiError(400,"Trạng thái không hợp lệ");
