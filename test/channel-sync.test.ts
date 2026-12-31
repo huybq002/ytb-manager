@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {Db,ApiError} from "../src/core/db.ts";
-import {wakeSync} from "../src/core/sync-queue.ts";
+import {wakeSync,requestManualSync} from "../src/core/sync-queue.ts";
 import {handle} from "../src/server/api.ts";
 import {fetchPlatform} from "../src/platforms/sync.ts";
 import {runJob} from "../src/core/jobs.ts";
@@ -17,12 +17,12 @@ test("authenticated manual sync enqueues and reserves queue before sending",asyn
   if(u.includes("/auth/v1/user"))return Response.json({id:owner});
   if(u.includes("/rest/v1/channels?")){assert.equal(new URL(u).searchParams.get("owner_id"),"eq."+owner);return Response.json([channel]);}
   if(u.endsWith("/rpc/enqueue_sync")){assert.equal(JSON.parse(String(opts.body)).p_channel,id);seen.push("enqueue");return Response.json(job);}
-  if(u.includes("/sync_jobs?"))return Response.json([{status:"queued",available_at:new Date(Date.now()-1000).toISOString()}]);
-  if(u.endsWith("/rpc/reserve_budget")){assert.equal(JSON.parse(String(opts.body)).p_amount,3);seen.push("reserve");return Response.json(true);}
+  if(u.includes("/sync_jobs?"))return Response.json(new URL(u).searchParams.has("channel_id")?[]:[{status:"queued",available_at:new Date(Date.now()-1000).toISOString(),attempts:0}]);
+  if(u.endsWith("/rpc/reserve_budget")){const b=JSON.parse(String(opts.body));if(b.p_key.startsWith("sync_dispatch:")){assert.equal(b.p_amount,1);assert.equal(b.p_limit,1);seen.push("dedup");}else{assert.equal(b.p_amount,3);assert.equal(b.p_limit,2500);seen.push("reserve");}return Response.json(true);}
   throw Error("unexpected request");
  });
  const res=await handle(env,request,["channels",id,"sync"],{async send(body){assert.deepEqual(body,{id:job});seen.push("send");}});
- assert.equal(res.status,202);assert.deepEqual(await res.json(),{job,dispatch:"sent"});assert.deepEqual(seen,["enqueue","reserve","send"]);
+ assert.equal(res.status,202);assert.deepEqual(await res.json(),{job,dispatch:"sent"});assert.deepEqual(seen,["enqueue","dedup","reserve","send"]);
 });
 test("queue failure or unavailable binding preserves persisted request for cron",async t=>{
  let sends=0;
@@ -40,7 +40,7 @@ test("running or future retry jobs are not dispatched again",async t=>{
  assert.equal(await wakeSync(new Db(env),queue,job),"scheduled");
 });
 test("queue budget denied does not send",async t=>{
- t.mock.method(globalThis,"fetch",async(u:string)=>Response.json(u.includes("/sync_jobs?")?[{status:"queued",available_at:new Date().toISOString()}]:false));
+ t.mock.method(globalThis,"fetch",async(u:string,opts:RequestInit={})=>Response.json(u.includes("/sync_jobs?")?[{status:"queued",available_at:new Date().toISOString()}]:JSON.parse(String(opts.body)).p_key.startsWith("sync_dispatch:")));
  assert.equal(await wakeSync(new Db(env),{async send(){assert.fail("budget bypass");}},job),"scheduled");
 });
 test("YouTube Analytics 401 preserves Data API results and stops optional requests",async t=>{
@@ -115,4 +115,28 @@ test("next page is persisted before a bounded delayed wake; cron fallback can re
  const bindings={...env,SYNC_QUEUE:{async send(body:{id:string},options?:{delaySeconds:number}){assert.equal(nextStatus,"queued");assert.equal(body.id,job);assert.equal(options?.delaySeconds,30);sent=true;},async sendBatch(){}}};
  await syncWorker.queue({messages:[{body:{id:job},ack(){acked=true;},retry(){assert.fail("unexpected retry");}}]},bindings as unknown as Parameters<typeof syncWorker.queue>[1]);
  assert.equal(acked,true);assert.equal(sent,true);
+});
+
+test("manual sync reuses an active job and rejects recent completed jobs",async t=>{
+ let status="running";
+ t.mock.method(globalThis,"fetch",async(u:string)=>{
+  assert.ok(u.includes("/sync_jobs?"));
+  return Response.json([{id:job,status,created_at:new Date(Date.now()-45*60_000).toISOString(),finished_at:new Date().toISOString()}]);
+ });
+ const db=new Db(env),queue={async send(){assert.fail("unexpected dispatch");}};
+ assert.deepEqual(await requestManualSync(db,queue,id,"sync"),{job,dispatch:"already_active"});
+ status="done";
+ await assert.rejects(requestManualSync(db,queue,id,"sync"),(e:unknown)=>e instanceof ApiError&&e.status===429);
+ await assert.rejects(requestManualSync(db,queue,id,"resume"),(e:unknown)=>e instanceof ApiError&&e.status===429);
+});
+test("concurrent wake calls reserve a single dispatch for the same attempt",async t=>{
+ let dedup=false,sends=0;
+ t.mock.method(globalThis,"fetch",async(u:string,opts:RequestInit={})=>{
+  if(u.includes("/sync_jobs?"))return Response.json([{status:"queued",available_at:new Date().toISOString(),attempts:1}]);
+  const b=JSON.parse(String(opts.body));if(b.p_key.startsWith("sync_dispatch:")){assert.equal(b.p_key,"sync_dispatch:"+job+":1");if(dedup)return Response.json(false);dedup=true;}
+  return Response.json(true);
+ });
+ const db=new Db(env),queue={async send(){sends++;}};
+ assert.deepEqual((await Promise.all([wakeSync(db,queue,job),wakeSync(db,queue,job)])).sort(),["already_active","sent"]);
+ assert.equal(sends,1);
 });

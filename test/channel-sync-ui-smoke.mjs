@@ -22,7 +22,7 @@ try{
  const row=page.getByRole("row").filter({hasText:channel.title});
  const sync=row.getByRole("button",{name:"Đồng bộ",exact:true});
  await sync.click();
- await page.getByText("Đã gửi tác vụ cho Worker. Trạng thái tự cập nhật mỗi 15 giây.",{exact:true}).waitFor();
+ await page.getByText("Đã gửi tác vụ cho Worker. Trạng thái tự cập nhật khi chờ hoặc đang chạy.",{exact:true}).waitFor();
  await row.getByText("Đang chờ",{exact:true}).waitFor();
  assert.equal(await sync.isEnabled(),false);assert.equal(requests,1);
  await page.getByRole("navigation",{name:"Menu chính"}).getByRole("button",{name:"Đồng bộ",exact:true}).click();

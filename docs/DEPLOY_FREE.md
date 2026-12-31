@@ -48,7 +48,7 @@ npx wrangler secret put SUPABASE_SECRET_KEY
 npx wrangler secret put SUPABASE_SECRET_KEY --config wrangler.sync.jsonc
 ```
 
-Sau khi cấu hình worker sync, Cron chạy mỗi 15 phút, tạo tối đa 15 job đến hạn, claim trong database và xử lý qua queue. Các job hoàn tất được đồng bộ lại sau 24h; có thể yêu cầu thêm từ UI. Mỗi chu kỳ tối đa 5 trang (giới hạn chủ động để tiết kiệm quota); chưa phải backfill toàn bộ video cũ.
+Sau khi cấu hình worker sync, Cron chạy mỗi 15 phút, tạo tối đa 15 job đến hạn, claim trong database và xử lý qua queue. Các job hoàn tất được đồng bộ lại sau 24h; có thể yêu cầu thêm từ UI sau ít nhất 30 phút kể từ tác vụ gần nhất kết thúc. Mỗi chu kỳ tối đa 5 trang (giới hạn chủ động để tiết kiệm quota); chưa phải backfill toàn bộ video cũ.
 
 ## 4. OAuth
 
@@ -95,4 +95,4 @@ GitHub Actions CI chạy npm test, typecheck, build. Deployment là workflow_dis
 5. Kiểm tra Cloudflare, Supabase, ImageKit billing dashboards. Không coi Resource Monitor là hạn mức hóa đơn cứng.
 
 ### Đồng bộ theo yêu cầu
-Web Worker có producer binding `SYNC_QUEUE` trỏ vào queue hiện hữu `ytb-manager-sync`. Khi bấm Đồng bộ/Tiếp tục, API xác thực quyền sở hữu kênh và ghi job vào database trước, rồi dành ngân sách 3 queue operations và gửi ID job; không gửi token. Nếu queue hoặc ngân sách không khả dụng, Cron sẽ nhận job đến hạn theo lịch 15 phút. Claim chống trùng và backoff vẫn giữ nguyên. Trang tiếp theo được gửi với delay 30 giây (tối đa 5 trang mỗi đợt, có thể Tiếp tục); Cron vẫn khôi phục khi không gửi được. UI hiển thị trạng thái và thời gian; tự cập nhật mỗi 15 giây khi có job đang chạy/chờ ở các trang liên quan. Không tạo queue mới, không cần migration mới.
+Web Worker có producer binding `SYNC_QUEUE` trỏ vào queue hiện hữu `ytb-manager-sync`. Khi bấm Đồng bộ/Tiếp tục, API xác thực quyền sở hữu kênh và ghi job vào database trước, rồi dành ngân sách 3 queue operations và gửi ID job; không gửi token. Nếu queue hoặc ngân sách không khả dụng, Cron sẽ nhận job đến hạn theo lịch 15 phút. Claim chống trùng và backoff vẫn giữ nguyên. Trang tiếp theo được gửi với delay 30 giây (tối đa 5 trang mỗi đợt, có thể Tiếp tục); Cron vẫn khôi phục khi không gửi được. UI chỉ tự cập nhật ở tab hiển thị, mỗi 15 giây khi chạy hoặc 60 giây khi chờ, tối đa 20 phút. Yêu cầu thủ công lặp lại dùng job đang hoạt động; giới hạn 30 phút sau khi kết thúc. Mỗi lần thử của job chỉ được đánh thức trực tiếp một lần/ngày bằng ngân sách nguyên tử; Cron vẫn độc lập để phục hồi. Không tạo queue mới, không cần migration mới.

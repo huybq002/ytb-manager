@@ -1,4 +1,4 @@
-import {wakeSync,type SyncQueue} from "../core/sync-queue.ts";
+import {requestManualSync,type SyncQueue} from "../core/sync-queue.ts";
 import {githubApi} from "./github.ts";
 import {productionApi} from "./production.ts";
 import { Db, ApiError, eq } from "../core/db.ts";
@@ -89,8 +89,7 @@ export async function handle(env:Env,r:Request,path:string[],syncQueue?:SyncQueu
     await db.insert("channels",{owner_id:owner,platform:b.platform,external_id:b.external_id,title:b.title,project_id:await ownedProject(b.project_id),status:"manual"});return json({ok:true},201);
    }
    if(id){const c=await ownedChannel(id);
-    if(method==="POST"&&action==="sync"){if(c.status!=="connected")throw new ApiError(409,"Kết nối OAuth trước");const job=await db.rpc<string>("enqueue_sync",{p_channel:id});if(!job)throw new ApiError(409,"Không thể tạo tác vụ đồng bộ");return json({job,dispatch:await wakeSync(db,syncQueue,job)},202);}
-    if(method==="POST"&&action==="resume"){if(c.status!=="connected")throw new ApiError(409,"Kết nối OAuth trước");const job=await db.rpc<string>("resume_sync",{p_channel:id});if(!job)throw new ApiError(409,"Không có cursor để tiếp tục");return json({job,dispatch:await wakeSync(db,syncQueue,job)},202);}
+    if(method==="POST"&&(action==="sync"||action==="resume")){if(c.status!=="connected")throw new ApiError(409,"Kết nối OAuth trước");return json(await requestManualSync(db,syncQueue,id,action),202);}
     if(method==="PATCH"){const b=await r.json();await db.patch("channels",{...own,id:eq(id)},{project_id:await ownedProject(b.project_id)});return json({ok:true});}
     if(method==="DELETE"){await db.remove("channels",{...own,id:eq(id)});return json({ok:true});}
    }
@@ -126,7 +125,7 @@ export async function handle(env:Env,r:Request,path:string[],syncQueue?:SyncQueu
   }
   if(resource==="usage"&&method==="GET"){
    const usage=await db.rpc<{operations?:Record<string,number>}>("resource_usage");
-   const operations=Object.fromEntries(Object.entries(usage.operations||{}).filter(([k])=>!k.startsWith("mcp_read:")&&!k.startsWith("mcp_issue:")&&!k.startsWith("mcp_oauth_issue:")&&!k.startsWith("assistant_write:")&&!k.startsWith("creator_read:")&&!k.startsWith("production_write:")&&!k.startsWith("production_github:")));
+   const operations=Object.fromEntries(Object.entries(usage.operations||{}).filter(([k])=>!k.startsWith("mcp_read:")&&!k.startsWith("mcp_issue:")&&!k.startsWith("mcp_oauth_issue:")&&!k.startsWith("assistant_write:")&&!k.startsWith("creator_read:")&&!k.startsWith("production_write:")&&!k.startsWith("production_github:")&&!k.startsWith("sync_dispatch:")));
    return json({...usage,operations,r2_enabled:env.ENABLE_R2==="true"});
   }
   throw new ApiError(404,"Endpoint not found");

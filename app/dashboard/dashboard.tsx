@@ -3,7 +3,7 @@ import {AudienceBreakdowns,ChannelSnapshots,Tabs} from "./analytics-view";
 import {sourceName,dimensionName,metricValue} from "./analytics-model";
 import {Production} from "./production";
 import McpSettings from "./mcp-settings";
-import { useCallback,useEffect,useMemo,useState,type FormEvent,type ReactNode } from "react";
+import { useCallback,useEffect,useMemo,useRef,useState,type FormEvent,type ReactNode } from "react";
 import { type Channel,type Project,type Metric,type Content,type Job,type Asset,type Cost,type Usage,names,label,fmt,date,safeURL,searchMatch,hasAlert,latestMetric } from "./model";
 import { Icon,PlatformIcon,Status,Avatar,Empty,Meter,TrendChart } from "./ui";
 import { previewData } from "./preview-data";
@@ -75,22 +75,29 @@ export default function Dashboard({demo=false}:{demo?:boolean}){
  },[demo]);
  useEffect(()=>{if(user&&!demo)void refresh();},[user,demo,refresh]);
  const activeJobs=jobs.some(j=>j.status==="queued"||j.status==="running");
+ const pollDeadline=useRef(0);
+ useEffect(()=>{pollDeadline.current=activeJobs?Date.now()+20*60_000:0;},[activeJobs]);
  useEffect(()=>{
   if(demo||!user||!activeJobs||!["overview","channels","jobs"].includes(page))return;
-  let alive=true,timer:ReturnType<typeof setTimeout>;
-  async function poll(){
-   try{
-    // Only poll the job list while visible; heavier reports refresh once a job finishes.
-    if(document.visibilityState==="visible"){
-     const next=await req<Job[]>("jobs");if(!alive)return;
-     const completed=jobs.some(j=>["queued","running"].includes(j.status)&&next.some(n=>n.id===j.id&&!["queued","running"].includes(n.status)));
-     if(completed){const ch=await req<Channel[]>("channels");if(!alive)return;setChannels(ch);}
-     setJobs(next);
-    }
-   }catch{/* manual Refresh remains available; no overlapping polls */}
-   if(alive)timer=setTimeout(poll,15000);
+  let alive=true,inFlight=false,timer:ReturnType<typeof setTimeout>;
+  const interval=jobs.some(j=>j.status==="running")?15000:60000;
+  function schedule(){
+   clearTimeout(timer);
+   if(alive&&!inFlight&&document.visibilityState==="visible"&&Date.now()+interval<=pollDeadline.current)timer=setTimeout(poll,interval);
   }
-  timer=setTimeout(poll,15000);return()=>{alive=false;clearTimeout(timer);};
+  async function poll(){
+   if(!alive||inFlight||document.visibilityState!=="visible"||Date.now()>pollDeadline.current)return;
+   inFlight=true;
+   try{
+    const next=await req<Job[]>("jobs");if(!alive)return;
+    const completed=jobs.some(j=>["queued","running"].includes(j.status)&&next.some(n=>n.id===j.id&&!["queued","running"].includes(n.status)));
+    if(completed){const ch=await req<Channel[]>("channels");if(!alive)return;setChannels(ch);}
+    setJobs(next);
+   }catch{/* manual Refresh remains available */}
+   finally{inFlight=false;schedule();}
+  }
+  document.addEventListener("visibilitychange",schedule);schedule();
+  return()=>{alive=false;clearTimeout(timer);document.removeEventListener("visibilitychange",schedule);};
  },[demo,user,activeJobs,page,jobs]);
 
  useEffect(()=>{if(!user||demo||!rangeValid||!(["overview","channels"].includes(page)||page==="analytics"&&analyticsTab==="summary"))return;let active=true;setReportLoading(true);setOverview(emptyOverview);
@@ -124,7 +131,8 @@ export default function Dashboard({demo=false}:{demo?:boolean}){
   setBusy(true);setError("");setNotice("");
   try{
    const result=await req<{job:string;dispatch?:"sent"|"scheduled"|"already_active"}>("channels/"+id+"/"+kind,{method:"POST"});
-   setNotice(result.dispatch==="sent"?"Đã gửi tác vụ cho Worker. Trạng thái tự cập nhật mỗi 15 giây.":result.dispatch==="already_active"?"Tác vụ đang được xử lý.":"Đã lưu tác vụ. Worker sẽ nhận ở lần Cron kế tiếp (tối đa khoảng 15 phút nếu không bị giới hạn quota).");
+   pollDeadline.current=Date.now()+20*60_000;
+   setNotice(result.dispatch==="sent"?"Đã gửi tác vụ cho Worker. Trạng thái tự cập nhật khi chờ hoặc đang chạy.":result.dispatch==="already_active"?"Tác vụ đang được xử lý.":"Đã lưu tác vụ. Worker sẽ nhận ở lần Cron kế tiếp (tối đa khoảng 15 phút nếu không bị giới hạn quota).");
    // A successful request must remain visible even if a list refresh fails.
    setJobs(old=>old.some(j=>j.id===result.job)?old:[{id:result.job,channel_id:id,status:"queued",created_at:new Date().toISOString()},...old]);
    try{setJobs(await req<Job[]>("jobs"));}catch{setError("Đã lưu yêu cầu, nhưng chưa tải được trạng thái. Bấm Làm mới.");}
@@ -216,7 +224,7 @@ export default function Dashboard({demo=false}:{demo?:boolean}){
     </>}
     {page==="imports"&&<div className="split"><Panel title="Nhập chỉ số CSV" description="Tối đa 500 dòng/lần. Chỉ nhập dữ liệu được phép lưu."><div className="code-sample">date,metric,value,kind,unit<br/>2026-12-01,views,1200,daily,count</div><form className="stack" onSubmit={e=>form(e,async d=>{const f=d.get("file");if(!(f instanceof File))throw new Error("Chọn CSV");return req("imports",post({channel_id:d.get("channel"),rows:parseCsv(await f.text())}));},"Đã nhập chỉ số")}><label>Kênh<select name="channel" required disabled={disabled}><option value="">Chọn kênh</option>{channels.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select></label><label>Báo cáo CSV<input name="file" type="file" accept=".csv,text/csv" required disabled={disabled}/></label><button className="primary" disabled={disabled}><Icon name="upload"/> Nhập dữ liệu</button></form></Panel><Panel title="Xuất dữ liệu" description="Chọn kênh, kỳ và chỉ số cần xuất trong trang Phân tích."><Empty icon="imports" title="Xuất báo cáo CSV" description="CSV giữ nguyên ngày, nguồn, đơn vị và phạm vi."><button className="primary" onClick={()=>{navigate("analytics");setAnalyticsTab("details");}}><Icon name="imports"/> Chọn dữ liệu xuất</button></Empty></Panel></div>}
     {page==="insights"&&<Panel title="Cảnh báo vận hành" description="Kiểm tra theo quy tắc, không sử dụng AI trả phí.">{alerts.length?alerts.map(c=><div className="list-row" key={c.id}><div className="alert-icon"><Icon name="warning"/></div><div className="list-main"><strong>{c.title}</strong><small>{c.last_error||(c.status==="manual"?"Kênh nhập thủ công":c.status==="reauth_required"?"Cần kết nối lại OAuth":"Chưa có đồng bộ mới")}</small></div><button className="secondary" onClick={()=>navigate("channels")}>Kiểm tra <Icon name="arrow" size={15}/></button></div>):<Empty icon={visible.length?"check":"channels"} title={visible.length?"Không có cảnh báo":"Chưa có kênh"} description={visible.length?"Các kênh đã chọn chưa phát hiện vấn đề đồng bộ.":"Kết nối kênh để theo dõi trạng thái."}/>}</Panel>}
-    {page==="jobs"&&<Panel title="Lịch sử đồng bộ" description="Tác vụ cập nhật tự động mỗi 15 giây khi đang chạy hoặc chờ. Nếu gửi queue chưa thành công, Cron sẽ thử lại theo lịch." action={<SearchBox value={query} onChange={setQuery} placeholder="Tìm tác vụ"/>}><div className="table-wrap"><table><thead><tr><th>Kênh</th><th>Thời gian</th><th>Trạng thái</th><th>Kết quả</th></tr></thead><tbody>{jobs.filter(j=>ids.has(j.channel_id)&&searchMatch(query,j.status,j.error,channels.find(c=>c.id===j.channel_id)?.title)).map(j=><tr key={j.id}><td>{channels.find(c=>c.id===j.channel_id)?.title}</td><td>{date(j.created_at)}</td><td><Status value={j.status}/></td><td>{j.error||"—"}<small>{j.pages_completed??0} trang · {j.failure_count??0} lỗi liên tiếp</small>{j.status==="queued"&&j.available_at&&<small>Đến hạn: {date(j.available_at)}</small>}{j.finished_at&&<small>Kết thúc: {date(j.finished_at)}</small>}{j.can_resume&&<button className="secondary" disabled={disabled} onClick={()=>void syncChannel(j.channel_id,"resume")}>Tiếp tục</button>}</td></tr>)}</tbody></table>{!jobs.filter(j=>ids.has(j.channel_id)&&searchMatch(query,j.status,j.error,channels.find(c=>c.id===j.channel_id)?.title)).length&&<Empty icon="jobs" title="Không có tác vụ phù hợp"/>}</div></Panel>}
+    {page==="jobs"&&<Panel title="Lịch sử đồng bộ" description="Tự cập nhật mỗi 15 giây khi chạy, 60 giây khi chờ, tối đa 20 phút trên tab đang mở. Đồng bộ thủ công cách nhau ít nhất 30 phút; Cron vẫn xử lý tác vụ đến hạn." action={<SearchBox value={query} onChange={setQuery} placeholder="Tìm tác vụ"/>}><div className="table-wrap"><table><thead><tr><th>Kênh</th><th>Thời gian</th><th>Trạng thái</th><th>Kết quả</th></tr></thead><tbody>{jobs.filter(j=>ids.has(j.channel_id)&&searchMatch(query,j.status,j.error,channels.find(c=>c.id===j.channel_id)?.title)).map(j=><tr key={j.id}><td>{channels.find(c=>c.id===j.channel_id)?.title}</td><td>{date(j.created_at)}</td><td><Status value={j.status}/></td><td>{j.error||"—"}<small>{j.pages_completed??0} trang · {j.failure_count??0} lỗi liên tiếp</small>{j.status==="queued"&&j.available_at&&<small>Đến hạn: {date(j.available_at)}</small>}{j.finished_at&&<small>Kết thúc: {date(j.finished_at)}</small>}{j.can_resume&&<button className="secondary" disabled={disabled} onClick={()=>void syncChannel(j.channel_id,"resume")}>Tiếp tục</button>}</td></tr>)}</tbody></table>{!jobs.filter(j=>ids.has(j.channel_id)&&searchMatch(query,j.status,j.error,channels.find(c=>c.id===j.channel_id)?.title)).length&&<Empty icon="jobs" title="Không có tác vụ phù hợp"/>}</div></Panel>}
     {page==="settings"&&<>{!demo&&<details className="panel settings-disclosure"><summary>Kết nối AI / MCP</summary><McpSettings request={req}/></details>}<Panel title="Ngân sách Free Tier" description="Số liệu nội bộ không thay thế dashboard hóa đơn của nhà cung cấp.">{usage?<div className="resource-grid"><Meter name="Supabase Database" value={usage.database_bytes/1e6} max={425} unit="MB"/>{[["imagekit",2400],["r2",8000],["supabase",700]].map(([k,m])=><Meter key={k} name={String(k)} value={(usage.media?.[String(k)]||0)/1e6} max={Number(m)} unit="MB"/>)}<Meter name="Queue operations hôm nay" value={usage.operations?.queue||0} max={2500} unit="operations"/><Meter name="YouTube Data requests hôm nay" value={usage.operations?.youtube_data||0} max={8000} unit="requests"/><Meter name="YouTube Search hôm nay" value={usage.operations?.youtube_search||0} max={70} unit="requests"/><Meter name="Creator Discovery hôm nay" value={usage.operations?.creator_search||0} max={40} unit="requests"/><Meter name="YouTube Analytics requests hôm nay" value={usage.operations?.youtube_analytics||0} max={500} unit="requests"/></div>:<Empty title="Chưa có thông tin tài nguyên"/>}</Panel><Panel title="Thông tin vận hành"><div className="system-row"><div className="list-icon"><Icon name="shield"/></div><div className="list-main"><strong>Zero Cost Mode</strong><small>Không tự động nâng cấp dịch vụ trả phí.</small></div><Status value="connected"/></div><div className="system-row"><div className="list-icon"><Icon name="media"/></div><div className="list-main"><strong>Cloudflare R2</strong><small>{usage?.r2_enabled?"Đã bật: kiểm tra giới hạn hóa đơn.":"Mặc định khóa để tránh phí phát sinh."}</small></div><span className={"status "+(usage?.r2_enabled?"warning":"info")}><i/>{usage?.r2_enabled?"Đã bật":"Đang khóa"}</span></div><div className="local-links"><a href="/discover">Tìm video (local) <Icon name="external" size={14}/></a><a href="/upload">Đăng video (local) <Icon name="external" size={14}/></a></div></Panel></>}
     <footer className="workspace-footer">YTB Manager <span>·</span> <a href="/privacy">Quyền riêng tư</a> · <a href="/terms">Điều khoản</a></footer>
    </div>
