@@ -62,3 +62,6 @@ See [docs/AI_WORKSPACE.md](docs/AI_WORKSPACE.md) for the new rule-based workspac
 
 ## SEO Intelligence (P0 / P1 / P2)
 Xem [docs/SEO_INTELLIGENCE.md](docs/SEO_INTELLIGENCE.md) cho Data Quality Monitor, audit toàn catalog, retention/CTR, keyword manager, lịch 7/30/90, chiến lược, A/B và báo cáo tuần. Migration 006 cần áp dụng sau 005, trước deployment; không thêm dịch vụ trả phí.
+
+## Creator Intelligence
+Xem [docs/CREATOR_INTELLIGENCE.md](docs/CREATOR_INTELLIGENCE.md): mở rộng dashboard hiện có với nghiên cứu video/từ khóa/đối thủ, Creator Studio, thumbnail A/B, Search Terms, retention và Reach Reporting, MCP 10 công cụ. Không thêm migration hoặc dịch vụ trả phí; Reporting API cần bật và chỉ tạo reporting job khi người dùng xác nhận.

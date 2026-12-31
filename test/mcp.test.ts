@@ -33,7 +33,7 @@ test("MCP checks hash, expires/revokes and applies daily limits",async(t)=>{
  assert.equal(r.headers.get("cache-control"),"no-store");
 });
 test("MCP tool catalog is read-only and ownership enforced before content query",async(t)=>{
- assert.equal(tools.length,7);
+ assert.equal(tools.length,10);
  assert.ok(tools.every(x=>x.annotations.readOnlyHint&&!x.annotations.destructiveHint));
  let calls=0;
  t.mock.method(globalThis,"fetch",async(input:string)=>{
