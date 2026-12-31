@@ -143,3 +143,11 @@ body>main:not(.login-shell){max-width:1050px;margin:0 auto;padding:25px}body>mai
 @media(max-width:650px){.workbench-checks,.workbench-columns{grid-template-columns:1fr}}
 .compare-selects label{min-width:0}.app-shell .compare-selects select{max-width:100%;width:100%;text-overflow:ellipsis}
 @media(max-width:650px){.compare-selects{display:grid;grid-template-columns:1fr}.compare-selects label{min-width:0}}
+
+/* Creator growth: compact, source-separated observation charts. */
+.growth-chart{display:grid;gap:6px;margin-top:12px}
+.growth-row{display:grid;grid-template-columns:48px minmax(0,1fr) minmax(72px,auto);gap:10px;align-items:center;font-size:12px;font-variant-numeric:tabular-nums}
+.growth-row strong{text-align:right;overflow-wrap:anywhere}
+.growth-track{height:10px;border-radius:6px;background:rgba(125,125,125,.14);overflow:hidden}
+.growth-track span{display:block;height:100%;background:#367fc5;border-radius:6px}
+.growth-track .growth-negative{background:#bc6656}
