@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import {sourceName,unitName} from "./analytics-model";
 import { chartSeries,fmt,names,type Channel,type Metric } from "./model";
 const paths:Record<string,ReactNode>={
  sources:<><path d="M6 3v13M6 7h8a4 4 0 0 1 4 4v5"/><circle cx="6" cy="4" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="19" r="2"/></>,
@@ -43,5 +44,5 @@ export function TrendChart({rows,channels,metric,kind="daily"}:{rows:Metric[];ch
   {ticks.map((t,i)=><g key={i}><line x1={p.l} y1={y(t)} x2={W-p.r} y2={y(t)} className="gridline"/><text x={p.l-10} y={y(t)+4} textAnchor="end" className="axis-label">{fmt(t,true)}</text></g>)}
   {labels.map(d=><text key={d} x={x(d)} y={H-11} textAnchor="middle" className="axis-label">{d.slice(8)}/{d.slice(5,7)}</text>)}
   {series.map((s,i)=>{const pts=[...s.points].sort(([a],[b])=>a.localeCompare(b));let path="";pts.forEach(([d,v],j)=>{const prev=pts[j-1];path+=(j&&Date.parse(d)-Date.parse(prev[0])===86400000?" L":" M")+x(d)+" "+y(v);});return <g key={s.key}><path d={path} fill="none" stroke={colors[i]} strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round"/>{pts.map(([d,v])=><circle key={d} cx={x(d)} cy={y(v)} r={pts.length<3?4:2.6} fill={colors[i]}><title>{s.name} · {s.source} · {d}: {fmt(v)} {s.currency||s.unit}</title></circle>)}</g>})}
- </svg></div><div className="chart-legend">{series.map((s,i)=><span key={s.key}><i style={{background:colors[i]}}/>{s.name}<small>{s.source} · {s.currency||s.unit}</small></span>)}</div></>;
+ </svg></div><div className="chart-legend">{series.map((s,i)=><span key={s.key}><i style={{background:colors[i]}}/>{s.name}<small title={s.source}>{sourceName(s.source)}{s.currency?" · "+s.currency:unitName(s.unit)?" · "+unitName(s.unit):""}</small></span>)}</div></>;
 }

@@ -37,6 +37,7 @@ try{
  assert.equal(await page.locator('#research-note input[name="url"]').inputValue(),"https://www.youtube.com/watch?v="+video);
  assert.equal(await page.locator('#research-note input[name="title"]').inputValue(),"");
  await page.getByRole("button",{name:"AI & SEO",exact:true}).click();
+ await page.getByRole("button",{name:"Soạn nội dung",exact:true}).click();
  await page.getByPlaceholder("ID từ danh sách Nội dung").fill(video);
  await page.getByRole("button",{name:"Nạp metadata thật",exact:true}).click();
  await page.getByText("Đã nạp metadata của video được cấp quyền. Chỉ sửa bản nháp.",{exact:true}).waitFor();
@@ -49,10 +50,12 @@ try{
  await page.getByRole("button",{name:"Đưa vào lịch",exact:true}).first().click();
  await page.getByText("Đã lưu ý tưởng vào Lịch nội dung.",{exact:true}).waitFor();
  await page.getByRole("button",{name:"Phân tích",exact:true}).click();
+ await page.getByRole("button",{name:"Khán giả",exact:true}).click();
  await page.getByRole("button",{name:"Đọc Analytics trực tiếp",exact:true}).click();
  await page.getByText("fixture keyword",{exact:true}).waitFor();
+ await page.getByRole("button",{name:"Reach & CTR",exact:true}).click();
  await page.getByRole("button",{name:"Đọc báo cáo mới nhất",exact:true}).click();
- await page.getByText("Fixture · Fixture reach",{exact:true}).waitFor();
+ await page.getByText("Fixture reach",{exact:true}).waitFor();
  assert.equal(calls.some(x=>x.path==="research/reach-enable"),false);
  await page.setViewportSize({width:390,height:844});
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),"no horizontal overflow");
