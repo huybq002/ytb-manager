@@ -1,4 +1,5 @@
 import {requestManualSync,type SyncQueue} from "../core/sync-queue.ts";
+import {GITHUB_LIMITS} from "../core/quota.ts";
 import {githubApi} from "./github.ts";
 import {productionApi} from "./production.ts";
 import { Db, ApiError, eq } from "../core/db.ts";
@@ -125,8 +126,10 @@ export async function handle(env:Env,r:Request,path:string[],syncQueue?:SyncQueu
   }
   if(resource==="usage"&&method==="GET"){
    const usage=await db.rpc<{operations?:Record<string,number>}>("resource_usage");
-   const operations=Object.fromEntries(Object.entries(usage.operations||{}).filter(([k])=>!k.startsWith("mcp_read:")&&!k.startsWith("mcp_issue:")&&!k.startsWith("mcp_oauth_issue:")&&!k.startsWith("assistant_write:")&&!k.startsWith("creator_read:")&&!k.startsWith("production_write:")&&!k.startsWith("production_github:")&&!k.startsWith("sync_dispatch:")));
-   return json({...usage,operations,r2_enabled:env.ENABLE_R2==="true"});
+   // Only expose aggregate counters and the authenticated owner's GitHub usage.
+   const counters=usage.operations||{};
+   const operations=Object.fromEntries(Object.entries(counters).filter(([k])=>!k.includes(":")));
+   return json({...usage,operations,github:{owner_used:counters["production_github:"+owner]||0,global_used:counters.production_github_global||0,owner_limit:GITHUB_LIMITS.owner,global_limit:GITHUB_LIMITS.global},r2_enabled:env.ENABLE_R2==="true"});
   }
   throw new ApiError(404,"Endpoint not found");
  }catch(e){const er=e instanceof ApiError?e:new ApiError(500,"Lỗi xử lý. Kiểm tra cấu hình và logs.");if(!(e instanceof ApiError)) console.error("API failure",e instanceof Error?e.name:"unknown");return json({error:er.message},er.status>=400&&er.status<=599?er.status:502);}

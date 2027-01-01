@@ -1,5 +1,6 @@
 import {createPrivateKey,sign} from "node:crypto";
 import {ApiError,Db,eq} from "../core/db.ts";
+import {GITHUB_LIMITS} from "../core/quota.ts";
 import {digest} from "../core/crypto.ts";
 import {gitPath,object,repoName,uuid} from "../core/production.ts";
 import type {Env} from "../core/types.ts";
@@ -26,7 +27,7 @@ export async function ghFetch(path:string,token?:string,init:RequestInit={},acce
 export async function boundedText(r:Response,max:number){const reader=r.body?.getReader();if(!reader)throw new ApiError(502,"GitHub trả dữ liệu rỗng");let n=0,out="";const d=new TextDecoder("utf-8",{fatal:true});try{for(;;){const {value,done}=await reader.read();if(done)break;n+=value.length;if(n>max){await reader.cancel();throw new ApiError(413,"GitHub response quá lớn");}out+=d.decode(value,{stream:true});}return out+d.decode();}finally{reader.releaseLock();}}
 async function get(path:string,token?:string,init?:RequestInit){const r=await ghFetch(path,token,init);try{return JSON.parse(await boundedText(r,500000)) as Record<string,any>;}catch(e){if(e instanceof ApiError)throw e;throw new ApiError(502,"GitHub trả HTTP "+r.status+" nhưng JSON không hợp lệ.");}}
 export async function installation(db:Db,owner:string,key:unknown){if(!uuid(key))throw new ApiError(400,"Invalid installation");const [row]=await db.list<Installation>("github_installations",{owner_id:eq(owner),id:eq(key),select,limit:"1"});if(!row||row.disabled_at)throw new ApiError(404,"GitHub connection not found or disabled");return row;}
-export async function ghBudget(db:Db,owner:string){if(!await db.rpc("reserve_budget",{p_key:"production_github:"+owner,p_amount:1,p_limit:60})||!await db.rpc("reserve_budget",{p_key:"production_github_global",p_amount:1,p_limit:120}))throw new ApiError(429,"GitHub budget exhausted");}
+export async function ghBudget(db:Db,owner:string){if(!await db.rpc("reserve_budget",{p_key:"production_github:"+owner,p_amount:1,p_limit:GITHUB_LIMITS.owner})||!await db.rpc("reserve_budget",{p_key:"production_github_global",p_amount:1,p_limit:GITHUB_LIMITS.global}))throw new ApiError(429,"Đã đạt ngân sách đọc GitHub trong ngày. Thử lại vào ngày mai.");}
 export async function installationToken(env:Env,row:Installation,repo?:string){
  const c=config(env),now=Math.floor(Date.now()/1000),enc=(x:unknown)=>Buffer.from(JSON.stringify(x)).toString("base64url"),input=enc({alg:"RS256",typ:"JWT"})+"."+enc({iat:now-60,exp:now+540,iss:c.app});
  const jwt=input+"."+sign("RSA-SHA256",Buffer.from(input),createPrivateKey(c.key.replace(/\\n/g,"\n"))).toString("base64url");
