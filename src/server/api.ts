@@ -89,18 +89,19 @@ export async function handle(env:Env,r:Request,path:string[],syncQueue?:SyncQueu
   if(resource==="projects"){
    if(method==="GET")return json(await db.list("projects",{...own,select:"id,name,created_at",order:"created_at.desc"}));
    if(method==="POST"){const {name}=await r.json();if(typeof name!=="string"||!name.trim()||name.length>120)throw new ApiError(400,"Tên dự án không hợp lệ");return json((await db.insert("projects",{owner_id:owner,name:name.trim()}))[0],201);}
-   if(method==="DELETE"&&uuid(id)){await db.remove("projects",{...own,id:eq(id)});return json({ok:true});}
+   if(method==="PATCH"&&uuid(id)){const b=await r.json();if(typeof b.name!=="string"||!b.name.trim()||b.name.trim().length>120)throw new ApiError(400,"Tên dự án không hợp lệ");const updated=await db.patch("projects",{...own,id:eq(id)},{name:b.name.trim()});if(!updated.length)throw new ApiError(404,"Không tìm thấy dự án");return json({ok:true});}
+   if(method==="DELETE"&&uuid(id)){if(!(await db.list("projects",{...own,id:eq(id),select:"id"})).length)throw new ApiError(404,"Không tìm thấy dự án");await db.remove("projects",{...own,id:eq(id)});return json({ok:true});}
   }
   if(resource==="channels"){
    if(method==="GET"&&!id)return json(await db.list("channels",{...own,select:selectChannel,order:"title.asc",limit:"1000"}));
    if(method==="POST"&&id==="manual"){
     const b=await r.json();if(!isPlatform(b.platform)||typeof b.external_id!=="string"||!b.external_id.trim()||b.external_id.length>200||typeof b.title!=="string"||!b.title.trim()||b.title.length>200)throw new ApiError(400,"Thông tin kênh chưa hợp lệ");
     // Manual imports never overwrite existing OAuth connections.
-    await db.insert("channels",{owner_id:owner,platform:b.platform,external_id:b.external_id,title:b.title,project_id:await ownedProject(b.project_id),status:"manual"});return json({ok:true},201);
+    await db.insert("channels",{owner_id:owner,platform:b.platform,external_id:b.external_id.trim(),title:b.title.trim(),project_id:await ownedProject(b.project_id),status:"manual"});return json({ok:true},201);
    }
    if(id){const c=await ownedChannel(id);
     if(method==="POST"&&(action==="sync"||action==="resume")){if(c.status!=="connected")throw new ApiError(409,"Kết nối OAuth trước");return json(await requestManualSync(db,syncQueue,id,action),202);}
-    if(method==="PATCH"){const b=await r.json();await db.patch("channels",{...own,id:eq(id)},{project_id:await ownedProject(b.project_id)});return json({ok:true});}
+    if(method==="PATCH"){const b=await r.json();if(!Object.hasOwn(b,"project_id"))throw new ApiError(400,"Thiếu dự án");await db.patch("channels",{...own,id:eq(id)},{project_id:await ownedProject(b.project_id)});return json({ok:true});}
     if(method==="DELETE"){await db.remove("channels",{...own,id:eq(id)});return json({ok:true});}
    }
   }
