@@ -66,3 +66,5 @@ test("new reads cannot be invoked via workspace write endpoints or oversized rep
 test("series gap is a bounded metadata hypothesis",()=>{assert.deepEqual(seriesGaps(["The-Gioi_part_001","The-Gioi_part_002","The-Gioi_part_004"]),["the gioi: 3"]);assert.deepEqual(seriesGaps(["X part_1","X part_999"]),[]);});
 
 test("YouTube public video counts are distinct from stored catalog; no destructive reconciliation",()=>{const q={...quality,channel:{...quality.channel,platform:"youtube"},counts:[{...quality.counts[0],source:"youtube.data"}]};const w=qualityWarnings(q).find(x=>x.title==="Khác phạm vi số video");assert.equal(w?.priority,"normal");assert.match(w!.detail,/chỉ đếm video công khai/);assert.ok(!w!.detail.includes("youtube.data"));});
+
+test("content plan selects platform-specific observable KPI without inventing retention",()=>{assert.match(contentPlan("tiktok","Topic","2027-01-01",7,"retention")[0].note,/TikTok Studio/);assert.match(contentPlan("youtube","Topic","2027-01-01",7,"engagement")[0].note,/bình luận/);assert.match(contentPlan("facebook","Topic","2027-01-01",7,"discovery")[0].note,/Insights cấp quyền/);});

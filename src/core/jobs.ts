@@ -27,8 +27,8 @@ export async function runJob(env:Env,id:string){
  const jobFilter={id:eq(id),status:eq("running"),attempts:eq(String(job.attempts))};
  const [channel]=await db.list<Channel>("channels",{id:eq(job.channel_id),select:"*"});
  if(!channel||channel.status!=="connected"||!channel.token_cipher){await db.patch("sync_jobs",jobFilter,{status:"failed",finished_at:new Date().toISOString(),error:"Disconnected"});return;}
- let expiry=channel.token_expires_at;
- const channelFilter=()=>({id:eq(channel.id),owner_id:eq(channel.owner_id),token_expires_at:expiry?eq(expiry):"is.null",status:eq("connected")});
+ let cipher=channel.token_cipher;
+ const commit=(step:string,payload:object)=>db.rpc<boolean>("commit_sync_step",{p_job:id,p_attempt:job.attempts,p_channel:channel.id,p_cipher:cipher,p_step:step,p_payload:payload});
  try {
   const usage=await db.rpc<{database_bytes:number}>("resource_usage");
   if(usage.database_bytes>425000000) throw new ApiError(429,"Database budget reached; export or remove eligible data");
@@ -36,31 +36,28 @@ export async function runJob(env:Env,id:string){
   const current=await unseal<Tokens>(env,channel.token_cipher,context);
   let tokens=await refresh(env,channel.platform,current);
   async function saveTokens(){
-   const updated=await db.patch("channels",channelFilter(),{token_cipher:await seal(env,tokens,context),token_expires_at:tokens.expiresAt||null});
-   if(!updated.length)throw new ApiError(409,"Connection changed during sync");
-   expiry=tokens.expiresAt;
+   const nextCipher=await seal(env,tokens,context);
+   if(!await commit("token",{token_cipher:nextCipher,token_expires_at:tokens.expiresAt||null}))return false;
+   cipher=nextCipher;return true;
   }
-  if(tokens!==current)await saveTokens();
+  if(tokens!==current&&!await saveTokens())return;
   let result;
   try{result=await fetchPlatform(db,env,channel,tokens.access,job.cursor||undefined);}
   catch(e){
    if(!(e instanceof ApiError)||e.status!==401||tokens!==current||channel.platform==="facebook"||!current.refresh)throw e;
    tokens=await refresh(env,channel.platform,current,true);
-   await saveTokens();
+   if(!await saveTokens())return;
    result=await fetchPlatform(db,env,channel,tokens.access,job.cursor||undefined);
   }
-  if(result.contents.length) await db.insert("contents",result.contents.map(c=>({...c,channel_id:channel.id})),"channel_id,external_id");
-  if(result.metrics.length) await db.insert("metrics",result.metrics.map(m=>({...m,channel_id:channel.id,dimension:m.dimension||"",currency:m.currency||"",collected_at:new Date().toISOString()})),"channel_id,entity,entity_id,date,metric,kind,source,dimension,currency");
   const next=nextPage(job,result.nextCursor,result.warnings),now=new Date().toISOString();
-  const updated=await db.patch("sync_jobs",jobFilter,{...next,available_at:next.status==="queued"?new Date(Date.now()+PAGE_DELAY_SECONDS*1000).toISOString():now,finished_at:next.status==="queued"?null:now});
-  if(updated.length&&next.status==="queued")return {delaySeconds:PAGE_DELAY_SECONDS};
-  if(updated.length&&next.status!=="queued")await db.patch("channels",channelFilter(),{last_synced_at:now,next_sync_at:new Date(Date.now()+86400000).toISOString(),last_error:next.error});
+  // The lease, connection identity, metrics, catalog and final status are checked/written in one transaction.
+  const updated=await commit("page",{...next,contents:result.contents,metrics:result.metrics,available_at:next.status==="queued"?new Date(Date.now()+PAGE_DELAY_SECONDS*1000).toISOString():now});
+  if(updated&&next.status==="queued")return {delaySeconds:PAGE_DELAY_SECONDS};
  }catch(e){
   const status=e instanceof ApiError?e.status:500;
   const message=e instanceof ApiError?e.message:"Đồng bộ thất bại; kiểm tra Worker logs";
   console.warn("Sync job failed",channel.platform,status,e instanceof Error?e.name:"unknown");
   const plan=failurePlan(job,status);
-  const updated=await db.patch("sync_jobs",jobFilter,{status:plan.terminal?"failed":"queued",failure_count:plan.count,error:message,available_at:plan.available,finished_at:plan.finished});
-  if(updated.length)await db.patch("channels",channelFilter(),{last_error:message,...(plan.permanent?{status:"reauth_required"}:{}),next_sync_at:plan.terminal&&!plan.permanent?new Date(Date.now()+86400000).toISOString():plan.available});
+  await commit("failure",{status:plan.terminal?"failed":"queued",permanent:plan.permanent,error:message,available_at:plan.available});
  }
 }

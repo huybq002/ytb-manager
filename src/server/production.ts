@@ -89,7 +89,10 @@ export async function productionApi(db:Db,owner:string,r:Request,id?:string,acti
    if(!uuid(b.channel_id)||!(await db.list("channels",{...own(owner),id:eq(b.channel_id),select:"id",limit:"1"})).length)throw new ApiError(404,"Kênh không tồn tại");
    const mode=b.mode;if(mode!=="runner"&&mode!=="public"&&mode!=="github")throw new ApiError(400,"Invalid source mode");
    const s={repository:repoName(b.repository),branch:gitPath(b.branch),root_path:gitPath(b.root_path??"",true),brief:field(b.brief,2000,false),mode,channel_id:b.channel_id,github_installation_id:mode==="github"?b.github_installation_id:null};
-   if(mode!=="runner"){await ghBudget(db,owner);await resolveCommit(s as Source,await sourceToken(db,env,owner,s as Source));}
+   if(mode!=="runner"){
+    if(s.root_path)await githubBrowse(db,env,owner,s as Source,"files",{path:s.root_path});
+    else {await ghBudget(db,owner);await resolveCommit(s as Source,await sourceToken(db,env,owner,s as Source));}
+   }
    await budget(db,owner);
    return (await db.insert<Source>("content_sources",{...s,owner_id:owner}))[0];
   }

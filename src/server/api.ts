@@ -46,7 +46,16 @@ export async function handle(env:Env,r:Request,path:string[],syncQueue?:SyncQueu
    if(method==="DELETE"&&uuid(id)){await deleteKey(db,owner,id);return json({ok:true});}
   }
 
-  if(resource==="github"){const value=await githubApi(db,env,owner,r,id,action);return value instanceof Response?value:json(value);}
+  if(resource==="github"){
+   try{const value=await githubApi(db,env,owner,r,id,action);return value instanceof Response?value:json(value);}
+   catch(e){
+    // Browser OAuth callbacks return to the Sources page with a fixed, non-sensitive message.
+    if(id==="callback"&&method==="GET"&&r.headers.get("sec-fetch-mode")==="navigate"){
+     const redirect=new URL("/dashboard",env.APP_URL);redirect.searchParams.set("github_error",e instanceof ApiError&&e.status===429?"quota":"connect");return Response.redirect(redirect,303);
+    }
+    throw e;
+   }
+  }
   if(resource==="production"){const value=await productionApi(db,owner,r,id,action,path[3],env);return value instanceof Response?value:json(value);}
   if(resource==="assistant")return json(await assistant(db,owner,r,id,action));
   if(resource==="research"){

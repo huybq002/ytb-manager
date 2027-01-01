@@ -46,3 +46,9 @@ test("Login rejects malformed or oversized input locally and malformed provider 
  const response=await handle(env,request("auth/login",{method:"POST",body:JSON.stringify({email:"user@example.test",password:"valid"})}),["auth","login"]);
  assert.equal(response.status,502);assert.equal(response.headers.get("set-cookie"),null);assert.equal(mock.mock.callCount(),1);
 });
+
+test("GitHub browser callback returns safe dashboard error without reflecting provider values",async(t)=>{
+ t.mock.method(globalThis,"fetch",async(input:string)=>input.includes("/auth/v1/user")?Response.json({id:owner}):Response.json(false));
+ const r=await handle(env,request("github/callback?state=not-valid&code=private-code",{headers:{"sec-fetch-mode":"navigate"}}),["github","callback"]);
+ assert.equal(r.status,303);assert.equal(r.headers.get("location"),env.APP_URL+"/dashboard?github_error=connect");
+});

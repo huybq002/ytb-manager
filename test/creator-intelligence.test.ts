@@ -108,9 +108,9 @@ test("reach reads existing job and CSV only within capped provider calls",async(
  assert.equal(r.status,"ready");assert.equal(r.items[0].impressions,0);assert.equal(r.items[0].ctr,0);assert.equal(calls.length,3);
 });
 test("reach enable explicit confirmation, no duplicate jobs, never auto-create on read",async(t)=>{
- const c=await channel();let existing=false,created=0;
+ const c=await channel();let existing=false,created=0,creationReserved=false;
  t.mock.method(globalThis,"fetch",async(input:string,init:RequestInit)=>{
-  const u=new URL(input);if(u.hostname==="db.example.com"){if(u.pathname.endsWith("/channels"))return Response.json([c]);if(u.pathname.endsWith("/reserve_budget"))return Response.json(true);}
+  const u=new URL(input);if(u.hostname==="db.example.com"){if(u.pathname.endsWith("/channels"))return Response.json([c]);if(u.pathname.endsWith("/reserve_budget")){const b=JSON.parse(String(init.body));if(b.p_key.startsWith("reach_enable:")){if(creationReserved)return Response.json(false);creationReserved=true;}return Response.json(true);}}
   if(u.hostname==="www.googleapis.com"){assert.equal(u.searchParams.get("mine"),"true");return Response.json({items:[{id:yt}]});}
   if(u.pathname.endsWith("/reportTypes"))return Response.json({reportTypes:[{id:"channel_reach_basic_a1"}]});
   if(init.method==="POST"){created++;assert.equal(JSON.parse(String(init.body)).reportTypeId,"channel_reach_basic_a1");return Response.json({id:"job1"});}
@@ -119,6 +119,7 @@ test("reach enable explicit confirmation, no duplicate jobs, never auto-create o
  await assert.rejects(creatorResearch(db,env,owner,req("reach-enable",{channel_id:cid}),"reach-enable"),status(400));
  const read=await creatorResearch(db,env,owner,req("reach",{channel_id:cid}),"reach") as {status:string};assert.equal(read.status,"not_configured");assert.equal(created,0);
  const enable=await creatorResearch(db,env,owner,req("reach-enable",{channel_id:cid,confirm:true}),"reach-enable") as {status:string};assert.equal(enable.status,"pending");assert.equal(created,1);
+ await creatorResearch(db,env,owner,req("reach-enable",{channel_id:cid,confirm:true}),"reach-enable");assert.equal(created,1);
  existing=true;await creatorResearch(db,env,owner,req("reach-enable",{channel_id:cid,confirm:true}),"reach-enable");assert.equal(created,1);
 });
 
