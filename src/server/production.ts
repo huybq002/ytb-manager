@@ -16,14 +16,10 @@ export async function sourceById(db:Db,owner:string,id:unknown){
  if(!s)throw new ApiError(404,"Không tìm thấy nguồn");
  return s;
 }
-export async function budget(db:Db,owner:string,kind="write"){
- const limit=kind==="github"?20:100;
- if(!await db.rpc<boolean>("reserve_budget",{p_key:"production_"+kind+":"+owner,p_amount:1,p_limit:limit}))throw new ApiError(429,"Đã đạt ngân sách nội bộ");
- if(kind==="github"&&!await db.rpc<boolean>("reserve_budget",{p_key:"production_github_global",p_amount:1,p_limit:40}))throw new ApiError(429,"GitHub budget exhausted");
- if(kind==="write"){
-  const usage=await db.rpc<{database_bytes:number}>("resource_usage");
-  if(usage.database_bytes>425000000)throw new ApiError(429,"Database budget reached");
- }
+export async function budget(db:Db,owner:string){
+ if(!await db.rpc<boolean>("reserve_budget",{p_key:"production_write:"+owner,p_amount:1,p_limit:100}))throw new ApiError(429,"Đã đạt ngân sách nội bộ");
+ const usage=await db.rpc<{database_bytes:number}>("resource_usage");
+ if(usage.database_bytes>425000000)throw new ApiError(429,"Database budget reached");
 }
 async function readText(r:Request|Response,max:number){
  const reader=r.body?.getReader();if(!reader)throw new ApiError(400,"Missing body");
@@ -103,7 +99,7 @@ export async function productionApi(db:Db,owner:string,r:Request,id?:string,acti
    if(extra==="key"){const b=await body(r);return issueRunner(db,owner,s,b.label);}
    if(extra==="verify"){await ghBudget(db,owner);return {commit_sha:await resolveCommit(s,await sourceToken(db,env,owner,s))};}
    if(extra==="connect"){const b=await body(r);const next={...s,mode:"github" as const,github_installation_id:b.github_installation_id as string};await ghBudget(db,owner);await resolveCommit(next,await sourceToken(db,env,owner,next));await budget(db,owner);return (await db.patch<Source>("content_sources",{...own(owner),id:eq(s.id)},{mode:"github",github_installation_id:next.github_installation_id}))[0];}
-   if(extra==="import"){const b=await body(r);await budget(db,owner,"github");await budget(db,owner,"github");const doc=await githubBrowse(db,env,owner,s,"read",{path:b.path}) as {text:string;commit_sha:string;path:string};return createTask(db,owner,s,b.title,{markdown:doc.text,commit_sha:doc.commit_sha,source_path:doc.path});}
+   if(extra==="import"){const b=await body(r);const doc=await githubBrowse(db,env,owner,s,"read",{path:b.path}) as {text:string;commit_sha:string;path:string};return createTask(db,owner,s,b.title,{markdown:doc.text,commit_sha:doc.commit_sha,source_path:doc.path});}
   }
  }
  if(id==="tasks"){

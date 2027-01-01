@@ -14,6 +14,10 @@ try{
  assert.equal(await page.getByRole("heading",{name:"Bảng chỉ số"}).count(),0);
  assert.equal(await page.getByLabel("Nguồn chỉ số").isVisible(),false);
  await page.getByRole("heading",{name:"Tổng tích lũy theo kênh"}).waitFor();
+ await page.getByRole("button",{name:"90 ngày",exact:true}).click();
+ await page.getByText("Dữ liệu API cũ hơn 30 ngày được dọn định kỳ",{exact:false}).waitFor();
+ await page.getByRole("button",{name:"30 ngày",exact:true}).click();
+ assert.equal(await page.getByText("Dữ liệu API cũ hơn 30 ngày được dọn định kỳ",{exact:false}).count(),0);
  const hit=page.locator(".chart-hit").first();
  await hit.hover();
  const tooltip=page.getByRole("tooltip");
