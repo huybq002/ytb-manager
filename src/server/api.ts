@@ -62,7 +62,7 @@ export async function handle(env:Env,r:Request,path:string[],syncQueue?:SyncQueu
    if(id&&["discover","channel","search-terms","retention-live","metadata","reach","reach-enable"].includes(id)&&!action)return json(await creatorResearch(db,env,owner,r,id));
    return json(await research(db,owner,r,id,action));
   }
-  if(["overview","metrics","contents"].includes(resource)&&method==="GET")return json(await report(db,owner,resource,new URL(r.url).searchParams));
+  if(["overview","overview-summary","metrics","contents"].includes(resource)&&method==="GET")return json(await report(db,owner,resource,new URL(r.url).searchParams));
   if(resource==="oauth"&&isPlatform(id)&&method==="GET"){
    if(action==="start"){
     const state=crypto.randomUUID()+crypto.randomUUID();
