@@ -86,8 +86,7 @@ test("primary API 401 refreshes valid-looking OAuth token once, retains refreshe
   if(u.includes("/youtube/v3/channels")){providerCalls++;if(providerCalls===1)return Response.json({}, {status:401});return Response.json({items:[{statistics:{viewCount:3},contentDetails:{relatedPlaylists:{uploads:"p"}}}]});}
   if(u.includes("/youtube/v3/playlistItems"))return Response.json({items:[]});
   if(u.includes("youtubeanalytics.googleapis.com"))return Response.json({rows:[]});
-  if(u.includes("/rest/v1/metrics"))return Response.json([]);
-  if(u.includes("/rest/v1/sync_jobs?")){done=JSON.parse(String(opts.body)).status==="done";return Response.json([{id:job}]);}
+  if(u.endsWith("/rpc/commit_sync_step")){const b=JSON.parse(String(opts.body));assert.equal(b.p_attempt,1);if(b.p_step==="token"){assert.equal(b.p_cipher,cipher);tokenWrites++;return Response.json(true);}assert.equal(b.p_step,"page");assert.notEqual(b.p_cipher,cipher);done=b.p_payload.status==="done";return Response.json(true);}
   throw Error("unexpected request");
  });
  await runJob(env,job);assert.equal(refreshes,1);assert.equal(providerCalls,2);assert.equal(tokenWrites,1);assert.equal(done,true);
@@ -105,11 +104,8 @@ test("next page is persisted before a bounded delayed wake; cron fallback can re
   if(u.includes("/rest/v1/channels?"))return Response.json([{...tt,token_cipher:cipher,token_expires_at:expiry}]);
   if(u.includes("/user/info/"))return Response.json({data:{user:{open_id:"tt",follower_count:0}},error:{code:"ok"}});
   if(u.includes("/video/list/"))return Response.json({data:{videos:[{id:"v",view_count:1}],has_more:true,cursor:123},error:{code:"ok"}});
-  if(u.includes("/rest/v1/contents")||u.includes("/rest/v1/metrics"))return Response.json([]);
-  if(u.includes("/rest/v1/sync_jobs?")){
-   if(opts.method==="PATCH"){const b=JSON.parse(String(opts.body));nextStatus=b.status;availableAt=b.available_at;assert.equal(b.cursor,"123");return Response.json([{id:job}]);}
-   return Response.json([{status:nextStatus,available_at:availableAt}]);
-  }
+  if(u.endsWith("/rpc/commit_sync_step")){const b=JSON.parse(String(opts.body));assert.equal(b.p_step,"page");assert.equal(b.p_cipher,cipher);nextStatus=b.p_payload.status;availableAt=b.p_payload.available_at;assert.equal(b.p_payload.cursor,"123");return Response.json(true);}
+  if(u.includes("/rest/v1/sync_jobs?"))return Response.json([{status:nextStatus,available_at:availableAt}]);
   throw Error("unexpected request");
  });
  const bindings={...env,SYNC_QUEUE:{async send(body:{id:string},options?:{delaySeconds:number}){assert.equal(nextStatus,"queued");assert.equal(body.id,job);assert.equal(options?.delaySeconds,30);sent=true;},async sendBatch(){}}};

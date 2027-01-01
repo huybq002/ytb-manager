@@ -4,7 +4,7 @@ import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
 const root=fileURLToPath(new URL("..",import.meta.url)),db=new PGlite();
 await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key);create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint)");
-for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql","005_ai_workspace.sql","006_seo_intelligence.sql","007_content_pipeline.sql","008_github_integration.sql"]){
+for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql","005_ai_workspace.sql","006_seo_intelligence.sql","007_content_pipeline.sql","008_github_integration.sql","009_sync_fencing.sql"]){
  const sql=await fs.readFile(root+"/supabase/migrations/"+file,"utf8");
  // gen_random_uuid is built into Postgres; managed Supabase provides pgcrypto.
  await db.exec(sql.replace("create extension if not exists pgcrypto;",""));
@@ -33,6 +33,23 @@ const c=await call("select report_rows($1,'contents',$2,$3,$4,$5,$6,1) r",args);
 const noAccess=await call("select report_overview($1,$2,$3,'views',$4,$5,$6) r",[owner,'2026-12-01','2026-12-29','youtube',null,foreign]);assert.equal(noAccess.series.length,0);assert.equal(noAccess.contentCount,0);
 await db.exec(`insert into sync_jobs(channel_id,status,cursor) values('${channel}','partial','resume-here');`);
 const resume=await call("select resume_sync($1) r",[channel]);assert.ok(resume);const resumed=(await db.query("select cursor,status from sync_jobs where id=$1",[resume])).rows[0];assert.equal(resumed.cursor,"resume-here");assert.equal(resumed.status,"queued");
+// Fencing: stale attempts and changed cipher cannot write catalog, metrics or tokens.
+await db.query("update channels set token_cipher='current' where id=$1",[channel]);
+await db.query("select * from claim_sync($1)",[resume]);
+const commitStep=(attempt,cipher,step,payload)=>call("select commit_sync_step($1,$2,$3,$4,$5,$6) r",[resume,attempt,channel,cipher,step,JSON.stringify(payload)]);
+const pagePayload={status:"done",pages_completed:1,available_at:new Date().toISOString(),warnings:[],contents:[{external_id:"fence-video",title:"Fenced"}],metrics:[{entity:"content",entity_id:"fence-video",date:"2026-12-30",metric:"views",value:0,kind:"snapshot",source:"youtube.data",unit:"count"}]};
+assert.equal(await commitStep(0,"current","page",pagePayload),false);
+assert.equal(await call("select count(*)::integer r from contents where external_id='fence-video'",[]),0);
+assert.equal(await commitStep(1,"current","token",{token_cipher:"refreshed",token_expires_at:null}),true);
+assert.equal(await commitStep(1,"refreshed","page",pagePayload),true);
+assert.equal(await call("select count(*)::integer r from contents where external_id='fence-video'",[]),1);
+assert.equal(await call("select value r from metrics where entity_id='fence-video'",[]),0);
+assert.equal(await commitStep(1,"refreshed","page",pagePayload),false);
+const stale=await call("select enqueue_sync($1) r",[channel]);await db.query("select * from claim_sync($1)",[stale]);await db.query("update channels set token_cipher='reconnected' where id=$1",[channel]);
+assert.equal(await call("select commit_sync_step($1,1,$2,'refreshed','token',$3) r",[stale,channel,JSON.stringify({token_cipher:"stale"})]),false);
+assert.equal(await call("select token_cipher r from channels where id=$1",[channel]),"reconnected");
+assert.equal(await call("select status r from sync_jobs where id=$1",[stale]),"failed");
+await db.exec("delete from metrics where entity_id='fence-video';delete from contents where external_id='fence-video'");
 // OAuth MCP: one-time code, wrong PKCE cannot consume, scope/resource and client binding, rotation, revocation.
 const mcpResource="https://manager.example.com/api/mcp",redirect="http://localhost:8934/callback";
 const oauthClient=await call("select register_mcp_oauth_client($1,$2,$3,$4) r",["Claude",[redirect],"none",null]);
@@ -131,4 +148,21 @@ await db.exec("set role authenticated");
 await assert.rejects(db.query("select * from github_installations"));
 await db.exec("reset role");
 console.log("GitHub migration ownership/state/retention smoke passed");
+
+// Scheduler continuation and expired leases must remain bounded; service role only.
+await db.query("update channels set next_sync_at=now()-interval '1 minute' where id=$1",[channel]);
+await db.query("insert into sync_jobs(channel_id,status,cursor,created_at,finished_at) values($1,'partial','next-page',now()+interval '1 second',now())",[channel]);
+const scheduled=(await db.query("select * from schedule_due(15)")).rows;
+const continued=scheduled.find(j=>j.channel_id===channel);
+assert.equal(continued.cursor,"next-page");
+await db.query("update sync_jobs set status='running',started_at=now()-interval '21 minutes',failure_count=2,attempts=1 where id=$1",[continued.id]);
+assert.equal(await call("select commit_sync_step($1,1,$2,'reconnected','token',$3) r",[continued.id,channel,JSON.stringify({token_cipher:"stale"})]),false);
+await db.query("select * from schedule_due(15)");
+assert.equal(await call("select status r from sync_jobs where id=$1",[continued.id]),"failed");
+assert.equal(await call("select next_sync_at>now() r from channels where id=$1",[channel]),true);
+assert.equal(await call("select count(*)::integer r from sync_jobs where channel_id=$1 and status in ('queued','running')",[channel]),0);
+assert.equal(await call("select has_function_privilege('authenticated','public.commit_sync_step(uuid,integer,uuid,text,text,jsonb)','EXECUTE') r",[]),false);
+assert.equal(await call("select has_function_privilege('service_role','public.commit_sync_step(uuid,integer,uuid,text,text,jsonb)','EXECUTE') r",[]),true);
+console.log("Sync fencing, automatic cursor continuation, expired lease backoff and grants passed");
+
 await db.close();

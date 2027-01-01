@@ -20,7 +20,8 @@ export function parseReachCsv(csv:string,channel:string,video?:string){
   if(!/^\d{8}$|^\d{4}-\d{2}-\d{2}$/.test(date||""))continue;
   const iso=date.length===8?date.slice(0,4)+"-"+date.slice(4,6)+"-"+date.slice(6):date;if(!Number.isFinite(Date.parse(iso))||new Date(iso).toISOString().slice(0,10)!==iso)continue;
   if(items.length>=200){truncated=true;break;}
-  items.push({date:iso,video_id:v,impressions:number(impressions),ctr:number(ctr)});
+  const imp=number(impressions),rate=number(ctr);
+  items.push({date:iso,video_id:v,impressions:imp!==null&&Number.isSafeInteger(imp)?imp:null,ctr:rate!==null&&rate<=100?rate:null});
  }
  return {items,truncated};
 }

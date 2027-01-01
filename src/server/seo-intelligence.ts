@@ -79,6 +79,7 @@ export function weeklySummary(q:Quality,from:string,to:string,raw:MetricRow[],tr
 
  lines.push("## Độ phủ",...q.coverage.filter(c=>c.entity==="channel").slice(0,30).map(c=>"- "+c.metric+" · "+c.source+" · "+c.kind+" · "+(c.dimension_group||"không chiều")+" · "+c.unit+(c.currency?" "+c.currency:"")+": "+c.days+" ngày có dữ liệu, "+c.rows+" hàng."));
  if(truncated||q.coverage_truncated||q.coverage.filter(c=>c.entity==="channel").length>30)lines.push("Lưu ý: báo cáo rút gọn, dùng bảng dữ liệu gốc để đọc toàn bộ.");
+ lines.push("## Chất lượng dữ liệu",...qualityWarnings(q).map(r=>"- "+r.title+": "+r.detail));
  lines.push("## Hành động đề xuất","- Kiểm tra dữ liệu thiếu, sửa lỗi metadata, chọn một chủ đề để thử 7 ngày.","- So sánh cùng nguồn, loại, đơn vị, khoảng tuổi video; không suy diễn nguyên nhân.","- Dùng ChatGPT/Codex/Claude qua MCP chỉ đọc cho phân tích sâu; không tự đăng hoặc sửa video.");
  return lines.join("\n").slice(0,12000);
 }

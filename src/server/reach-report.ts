@@ -88,6 +88,8 @@ export async function reachReport(db:Db,accessToken:string,channel:string,mode:"
   if(self.items?.length!==1||self.items[0].id!==channel)throw new ApiError(409,"Token không xác định duy nhất kênh đã chọn");
   const types=await get("reportTypes",{pageSize:"100"});
   if(!(types.reportTypes||[]).some((x:Raw)=>x.id===typeId&&!x.deprecateTime))throw new ApiError(403,"Reach report type chưa được cung cấp cho kênh/API");
+  // A single creation attempt per channel per UTC day, including uncertain transport outcomes.
+  if(!await db.rpc<boolean>("reserve_budget",{p_key:"reach_enable:"+channel,p_amount:1,p_limit:1}))return {...common,status:"pending",items:[],notice:"Đã thử tạo báo cáo hôm nay. Đọc lại danh sách job trước khi tạo lại vào ngày mai."};
   await get("jobs",{}, {reportTypeId:typeId,name:"YTB Manager Reach"});
   return {...common,status:"pending",items:[],notice:"Đã yêu cầu tạo báo cáo. YouTube thường cung cấp báo cáo đầu tiên trong 24 giờ."};
  }
@@ -100,5 +102,5 @@ export async function reachReport(db:Db,accessToken:string,channel:string,mode:"
  if(!latest)return {...common,status:"pending",items:[],notice:"Chưa có báo cáo trong 30 ngày gần đây. Không suy ra impressions/CTR bằng 0."};
  const url=safeReportUrl(latest.downloadUrl);await reserve(db,"youtube_analytics");
  const parsed=parseReachCsv(await boundedText(db,url,headers),channel,video);
- return {...common,status:"ready",...parsed,from:latest.startTime,to:latest.endTime,notice:"Ngày theo báo cáo gốc; CTR giữ nguyên giá trị CSV (không chuyển đổi hoặc cộng các tỷ lệ). Tối đa 200 dòng từ báo cáo mới nhất trong tối đa 60 file được liệt kê."};
+ return {...common,status:"ready",...parsed,listing_truncated:!!reports.nextPageToken,from:latest.startTime,to:latest.endTime,notice:"Ngày theo báo cáo gốc; CTR giữ nguyên giá trị CSV (không chuyển đổi hoặc cộng các tỷ lệ). Tối đa 200 dòng từ file mới nhất trong phạm vi tối đa 60 file được liệt kê."};
 }
