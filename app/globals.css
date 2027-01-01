@@ -167,3 +167,28 @@ body>main:not(.login-shell){max-width:1050px;margin:0 auto;padding:25px}body>mai
 .chart-value-tip{display:none;position:absolute;z-index:5;bottom:100%;right:0;max-width:100%;padding:5px 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:12px;box-shadow:0 3px 12px #0002;pointer-events:none}
 .chart-value-hover:hover>.chart-value-tip,.chart-value-hover:focus>.chart-value-tip{display:block}
 @media(max-width:650px){.chart-tooltip{left:0!important;right:auto!important;max-width:100%}}
+
+/* M01 dashboard: reuse existing palette, cards and layout. */
+.m01{display:grid;gap:18px;min-width:0}
+.m01 .overview-grid{margin:0;align-items:start}
+.m01-panel{min-width:0}
+.m01 .kpis{margin:0}
+.m01-chart-controls{flex-wrap:wrap}
+.m01-chart-controls select{max-width:100%;min-width:0}
+.m01-trend-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.m01-trend-stats>div{display:grid;gap:5px;padding:12px;border:1px solid var(--border);border-radius:10px;min-width:0}
+.m01-trend-stats strong{font-size:clamp(18px,2vw,24px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.m01-trend-stats small,.m01-table small{display:block;color:var(--muted);font-size:12px;line-height:1.5}
+.m01-positive{color:var(--green)}
+.m01-negative{color:var(--danger,#c43b43)}
+.m01-table td{vertical-align:middle}
+.m01-table td:first-child{min-width:175px}
+.m01-table td:last-child button{display:flex;white-space:nowrap}
+.m01-table .status{margin-top:4px}
+.m01-spark{display:block;width:94px;height:30px;max-width:100%}
+.m01-chart svg{display:block;width:100%;height:auto}
+.m01 .list-row .list-main{min-width:0;overflow-wrap:anywhere}
+.m01 .list-row .track{margin-top:6px}
+.m01-loading{min-height:260px;padding:24px}
+.m01-skeleton{height:38px;margin:16px 0;border:1px solid var(--border);border-radius:8px;background:var(--surface-2,transparent)}
+@media(max-width:600px){.m01{gap:12px}.m01-trend-stats>div{padding:8px}.m01-chart-controls select{width:100%}.m01-table{min-width:900px}.m01 .panel-heading{flex-wrap:wrap}.m01 .chart-note{overflow-wrap:anywhere}}

@@ -21,6 +21,12 @@ export function reportFilters(q:URLSearchParams,owner:string){
 }
 export async function report(db:Db,owner:string,resource:string,q:URLSearchParams){
  const filters=reportFilters(q,owner);
+ if(resource==="overview-summary"){
+  const page=Number(q.get("page")||"0");
+  if(!Number.isInteger(page)||page<0||page>1000)throw new ApiError(400,"Trang không hợp lệ");
+  const {p_source:_,...scope}=filters;
+  return db.rpc("report_overview_m01",{...scope,p_page:page});
+ }
  const metric=scalar(q,"metric"),kind=scalar(q,"kind"),entity=scalar(q,"entity")||"channel";
  if(metric&&!/^[a-z][a-z0-9_]{0,79}$/.test(metric))throw new ApiError(400,"Chỉ số không hợp lệ");
  if(resource==="overview"){if(kind&&!["daily","snapshot"].includes(kind))throw new ApiError(400,"Loại biểu đồ không hợp lệ");return db.rpc("report_overview",{...filters,p_metric:metric||"views",p_kind:kind||"daily"});}

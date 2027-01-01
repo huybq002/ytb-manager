@@ -4,7 +4,7 @@ import {fileURLToPath} from "node:url";
 import assert from "node:assert/strict";
 const root=fileURLToPath(new URL("..",import.meta.url)),db=new PGlite();
 await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key);create schema storage;create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint)");
-for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql","005_ai_workspace.sql","006_seo_intelligence.sql","007_content_pipeline.sql","008_github_integration.sql","009_sync_fencing.sql"]){
+for(const file of ["001_core.sql","002_analytics.sql","003_mcp_keys.sql","004_mcp_oauth.sql","005_ai_workspace.sql","006_seo_intelligence.sql","007_content_pipeline.sql","008_github_integration.sql","009_sync_fencing.sql","010_overview_m01.sql"]){
  const sql=await fs.readFile(root+"/supabase/migrations/"+file,"utf8");
  // gen_random_uuid is built into Postgres; managed Supabase provides pgcrypto.
  await db.exec(sql.replace("create extension if not exists pgcrypto;",""));
@@ -31,6 +31,25 @@ const page0=await call("select report_rows($1,'metrics',$2,$3,$4,$5,$6,0) r",arg
 assert.equal(page0.items.length,250);assert.equal(page0.hasMore,true);assert.equal(page1.items.length,80);assert.equal(page1.hasMore,false);assert.ok(page0.items.every(x=>x.channel_id===channel));
 const c=await call("select report_rows($1,'contents',$2,$3,$4,$5,$6,1) r",args);assert.equal(c.items.length,50);assert.equal(c.hasMore,false);
 const noAccess=await call("select report_overview($1,$2,$3,'views',$4,$5,$6) r",[owner,'2026-12-01','2026-12-29','youtube',null,foreign]);assert.equal(noAccess.series.length,0);assert.equal(noAccess.contentCount,0);
+// M01: correct source, true zero, missing days, snapshot cohort and tenant boundary.
+await db.exec(`insert into metrics(channel_id,entity,entity_id,date,metric,value,kind,source,unit) values
+ ('${channel}','channel','yt','2026-11-28','views',100,'daily','youtube.analytics','count'),
+ ('${channel}','channel','yt','2026-12-01','views',99999,'daily','manual.csv','count'),
+ ('${channel}','channel','yt','2026-12-29','followers',0,'snapshot','youtube.data','count'),
+ ('${channel}','content','1','2026-12-29','views',0,'snapshot','youtube.data','count'),
+ ('${channel}','content','2','2026-12-29','views',5,'snapshot','youtube.data','count'),
+ ('${channel}','content','3','2026-12-28','views',1000,'snapshot','youtube.data','count');`);
+const m01=await call("select report_overview_m01($1,$2,$3,$4,$5,$6,0) r",args);
+assert.equal(m01.total,1);assert.equal(m01.connected,1);assert.equal(m01.published,300);assert.deepEqual(m01.platforms,{youtube:{total:1,connected:1}});assert.equal(m01.alerts.length,1);assert.deepEqual(m01.recentJobs,[]);
+assert.equal(m01.items[0].series.find(x=>x.metric==="views"&&x.kind==="daily").source,"youtube.analytics");
+assert.ok(m01.items[0].series.find(x=>x.metric==="views"&&x.kind==="daily").points.some(([d,v])=>d==="2026-12-01"&&v===0));
+assert.deepEqual(m01.items[0].series.find(x=>x.metric==="followers").points,[["2026-12-29",0]]);
+assert.equal(m01.items[0].top.observed,2);assert.deepEqual(m01.items[0].top.items.map(v=>v.value),[5,0]);
+assert.ok(!("token_cipher" in m01.items[0]));
+assert.equal((await call("select report_overview_m01($1,$2,$3,null,null,$4,0) r",[owner,"2026-12-01","2026-12-29",foreign])).total,0);
+assert.equal((await call("select report_overview_m01($1,$2,$3,$4,$5,$6,1) r",args)).items.length,0);
+await assert.rejects(db.query("select report_overview_m01($1,$2,$3,null,null,null,-1)",[owner,"2026-12-01","2026-12-29"]));
+await db.exec(`delete from metrics where channel_id='${channel}' and ((source='manual.csv' and metric='views') or (entity='content' and metric='views') or metric='followers' or date='2026-11-28');`);
 await db.exec(`insert into sync_jobs(channel_id,status,cursor) values('${channel}','partial','resume-here');`);
 const resume=await call("select resume_sync($1) r",[channel]);assert.ok(resume);const resumed=(await db.query("select cursor,status from sync_jobs where id=$1",[resume])).rows[0];assert.equal(resumed.cursor,"resume-here");assert.equal(resumed.status,"queued");
 // Fencing: stale attempts and changed cipher cannot write catalog, metrics or tokens.
@@ -97,7 +116,7 @@ await db.exec("set role authenticated");
 await assert.rejects(db.query("select * from mcp_oauth_grants"));
 await assert.rejects(db.query("select * from consume_mcp_oauth_token($1,$2)",[access,mcpResource]));
 
-await assert.rejects(db.query("select report_overview($1,$2,$3,'views',$4,$5,$6)",args));await assert.rejects(db.query("select * from research_items"));
+await assert.rejects(db.query("select report_overview($1,$2,$3,'views',$4,$5,$6)",args));await assert.rejects(db.query("select report_overview_m01($1,$2,$3,$4,$5,$6,0)",args));await assert.rejects(db.query("select * from research_items"));
 await assert.rejects(db.query("select * from assistant_entries"));
 await assert.rejects(db.query("select assistant_channel_insights($1,$2,$3,null,null,null,null,0)",[owner,"2026-12-01","2026-12-29"]));
 await assert.rejects(db.query("select assistant_quality($1,$2,$3,$4)",[owner,channel,"2026-12-01","2026-12-29"]));
